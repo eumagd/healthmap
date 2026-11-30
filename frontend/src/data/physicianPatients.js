@@ -12,6 +12,7 @@ const physicianPatients = [
     authorizationToken: 'hm_7Kq2…x9Fa',
     authorizationExpiresAt: '07/12/2026',
     canInsertTypes: ['Diagnóstico'],
+    authoredRecordIds: ['diagnostico'],
     recordIds: ['exame-sangue', 'prescricao', 'exame-imagem'],
   },
   {
@@ -27,6 +28,7 @@ const physicianPatients = [
     authorizationToken: 'hm_3Lm8…q2Pa',
     authorizationExpiresAt: '02/12/2026',
     canInsertTypes: [],
+    authoredRecordIds: [],
     recordIds: [],
   },
 ]

@@ -3,6 +3,7 @@ import LoginPage from './pages/LoginPage.jsx'
 import LaboratoryDashboardPage from './pages/LaboratoryDashboardPage.jsx'
 import LaboratoryExamUploadPage from './pages/LaboratoryExamUploadPage.jsx'
 import PhysicianDashboardPage from './pages/PhysicianDashboardPage.jsx'
+import PhysicianRecordCorrectionPage from './pages/PhysicianRecordCorrectionPage.jsx'
 import PhysicianNewRecordPage from './pages/PhysicianNewRecordPage.jsx'
 import PhysicianPatientHistoryPage from './pages/PhysicianPatientHistoryPage.jsx'
 import PatientAuthorizationsPage from './pages/PatientAuthorizationsPage.jsx'
@@ -35,6 +36,10 @@ function App() {
       <Route
         path="/medico/pacientes/:patientId/registro/novo"
         element={<PhysicianNewRecordPage />}
+      />
+      <Route
+        path="/medico/pacientes/:patientId/registro/:recordId/correcao"
+        element={<PhysicianRecordCorrectionPage />}
       />
       <Route path="/paciente" element={<PatientDashboardPage />} />
       <Route

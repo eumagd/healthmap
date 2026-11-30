@@ -1,0 +1,192 @@
+.physician-correction-heading h1 {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: -0.01em;
+}
+
+.physician-correction-heading p {
+  margin: 4px 0 0;
+  color: var(--hm-text-muted);
+  font-size: 13px;
+}
+
+.physician-correction-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.physician-original-record h2,
+.physician-correction-form h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+
+.physician-original-record-meta {
+  margin: 0;
+  color: var(--hm-text-muted);
+  font-size: 13px;
+}
+
+.physician-original-record-content {
+  min-height: 240px;
+  margin-top: 12px;
+  padding: 18px;
+  border: 1px solid #eef2f4;
+  border-radius: var(--hm-radius);
+  background: var(--hm-background);
+  line-height: 1.6;
+}
+
+.physician-original-record-content p {
+  margin: 12px 0 0;
+  color: var(--hm-text-muted);
+  font-size: 13px;
+}
+
+.physician-original-record-badge {
+  display: inline-flex;
+  margin-top: 14px;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: #e8edf0;
+  color: #3e505b;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.physician-correction-form-column {
+  min-width: 0;
+}
+
+.physician-correction-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.physician-correction-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #26363f;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.physician-correction-field input,
+.physician-correction-field textarea {
+  width: 100%;
+  min-height: 40px;
+  padding: 10px 12px;
+  border: 1px solid var(--hm-input-border);
+  border-radius: var(--hm-radius);
+  background: #fff;
+  color: var(--hm-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.physician-correction-field textarea {
+  min-height: 170px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.physician-correction-field input:focus-visible,
+.physician-correction-field textarea:focus-visible {
+  outline: 3px solid #78c8bb;
+  outline-offset: 2px;
+}
+
+.physician-correction-append-only {
+  padding: 12px;
+  border: 1px solid #b5ddd6;
+  border-radius: var(--hm-radius);
+  background: var(--hm-green-light);
+  color: var(--hm-green-dark);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.physician-correction-error {
+  margin: 0;
+  color: #9b1c1c;
+  font-size: 13px;
+}
+
+.physician-correction-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.physician-correction-cancel,
+.physician-correction-submit {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  border: 1px solid var(--hm-green);
+  border-radius: var(--hm-radius);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.physician-correction-cancel {
+  background: #fff;
+  color: var(--hm-green-hover);
+}
+
+.physician-correction-submit {
+  background: var(--hm-green);
+  color: #fff;
+  cursor: pointer;
+}
+
+.physician-correction-cancel:focus-visible,
+.physician-correction-submit:focus-visible,
+.physician-correction-return:focus-visible {
+  outline: 3px solid #78c8bb;
+  outline-offset: 2px;
+}
+
+.physician-correction-submit:hover {
+  border-color: var(--hm-green-hover);
+  background: var(--hm-green-hover);
+}
+
+.physician-correction-message h1 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.physician-correction-message p {
+  margin: 6px 0 14px;
+  color: var(--hm-text-muted);
+}
+
+.physician-correction-return {
+  color: var(--hm-green-hover);
+  font-weight: 600;
+}
+
+@media (max-width: 850px) {
+  .physician-correction-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .physician-original-record-content {
+    min-height: 160px;
+  }
+}
+
+@media (max-width: 480px) {
+  .physician-correction-actions > * {
+    flex: 1;
+  }
+}

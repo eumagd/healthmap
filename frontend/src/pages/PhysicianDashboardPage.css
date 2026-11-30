@@ -182,6 +182,21 @@
   white-space: nowrap;
 }
 
+.physician-correct-recent-record {
+  color: var(--hm-text);
+  text-decoration: none;
+}
+
+.physician-correct-recent-record:hover {
+  color: var(--hm-green-hover);
+  text-decoration: underline;
+}
+
+.physician-correct-recent-record:focus-visible {
+  outline: 3px solid #78c8bb;
+  outline-offset: 2px;
+}
+
 .physician-empty-records {
   color: var(--hm-text-muted);
 }

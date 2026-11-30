@@ -6,7 +6,12 @@ import matchesSearch from '../utils/matchesSearch.js'
 import './PhysicianDashboardPage.css'
 
 const recentRecords = [
-  { description: 'Diagnóstico · João S.', date: '15/01' },
+  {
+    description: 'Diagnóstico · João S.',
+    date: '15/01',
+    patientId: 'joao-silva',
+    recordId: 'diagnostico',
+  },
   { description: 'Prescrição · João S.', date: '20/01' },
   { description: 'Correção · João S.', date: '22/01' },
 ]
@@ -132,7 +137,16 @@ function PhysicianDashboardPage() {
             {visibleRecords.map((record) => (
               <li key={record.description}>
                 <span aria-hidden="true" />
-                <span>{record.description}</span>
+                {record.patientId && record.recordId ? (
+                  <Link
+                    className="physician-correct-recent-record"
+                    to={`/medico/pacientes/${record.patientId}/registro/${record.recordId}/correcao`}
+                  >
+                    {record.description} · Corrigir
+                  </Link>
+                ) : (
+                  <span>{record.description}</span>
+                )}
                 <time>{record.date}</time>
               </li>
             ))}
