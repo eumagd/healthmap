@@ -103,7 +103,7 @@ function PatientLayout({
                       ? 'patient-nav-item is-active'
                       : 'patient-nav-item'
                   }
-                  end
+                  end={item.id === 'home'}
                   key={item.id}
                   to={item.to}
                 >

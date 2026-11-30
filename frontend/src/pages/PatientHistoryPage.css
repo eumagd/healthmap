@@ -19,6 +19,9 @@
 
 .history-export,
 .history-open {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 38px;
   padding: 0 16px;
   border: 1px solid var(--hm-input-border);
@@ -28,6 +31,7 @@
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
+  text-decoration: none;
 }
 
 .history-export:hover,

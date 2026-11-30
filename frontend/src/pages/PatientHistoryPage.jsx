@@ -1,46 +1,9 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import PatientLayout from '../components/PatientLayout.jsx'
+import patientRecords from '../data/patientRecords.js'
 import matchesSearch from '../utils/matchesSearch.js'
 import './PatientHistoryPage.css'
-
-const records = [
-  {
-    date: '10/01/2026',
-    description: 'Exame de sangue',
-    responsible: 'Laboratório A',
-    type: 'Exame',
-  },
-  {
-    date: '15/01/2026',
-    description: 'Diagnóstico',
-    responsible: 'Dra. Ana Souza',
-    type: 'Diagnóstico',
-  },
-  {
-    date: '20/01/2026',
-    description: 'Prescrição',
-    responsible: 'Dra. Ana Souza',
-    type: 'Prescrição',
-  },
-  {
-    date: '22/01/2026',
-    description: 'Correção do diagnóstico de 15/01',
-    responsible: 'Dra. Ana Souza',
-    type: 'Correção',
-  },
-  {
-    date: '05/03/2026',
-    description: 'Exame de imagem',
-    responsible: 'Laboratório B',
-    type: 'Exame',
-  },
-  {
-    date: '10/03/2026',
-    description: 'Observação clínica',
-    responsible: 'Dr. Pedro Lima',
-    type: 'Observação',
-  },
-]
 
 const recordTypes = [
   'Exame',
@@ -81,7 +44,7 @@ function PatientHistoryPage() {
   const [notice, setNotice] = useState('')
   const today = new Date()
 
-  const visibleRecords = records.filter((record) => {
+  const visibleRecords = patientRecords.filter((record) => {
     const matchesText = [
       matchesSearch(
         globalSearch,
@@ -243,17 +206,12 @@ function PatientHistoryPage() {
                     </span>
                   </td>
                   <td>
-                    <button
+                    <Link
                       className="history-open"
-                      onClick={() =>
-                        setNotice(
-                          'A tela de detalhes do registro será implementada em uma próxima etapa.',
-                        )
-                      }
-                      type="button"
+                      to={`/paciente/historico/${record.id}`}
                     >
                       Abrir
-                    </button>
+                    </Link>
                   </td>
                 </tr>
               ))}
