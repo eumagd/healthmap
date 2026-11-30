@@ -3,6 +3,7 @@ import LoginPage from './pages/LoginPage.jsx'
 import PatientDashboardPage from './pages/PatientDashboardPage.jsx'
 import PatientHistoryPage from './pages/PatientHistoryPage.jsx'
 import PatientRecordDetailPage from './pages/PatientRecordDetailPage.jsx'
+import PatientShareHistoryPage from './pages/PatientShareHistoryPage.jsx'
 import SignupPage from './pages/SignupPage.jsx'
 
 function App() {
@@ -19,6 +20,10 @@ function App() {
       <Route
         path="/paciente/historico/:recordId"
         element={<PatientRecordDetailPage />}
+      />
+      <Route
+        path="/paciente/compartilhar"
+        element={<PatientShareHistoryPage />}
       />
       <Route path="*" element={<Navigate to="/login" replace />} />
     </Routes>

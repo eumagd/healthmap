@@ -10,7 +10,12 @@ const navigation = [
     icon: 'history',
     to: '/paciente/historico',
   },
-  { id: 'share', label: 'Compartilhar', icon: 'share' },
+  {
+    id: 'share',
+    label: 'Compartilhar',
+    icon: 'share',
+    to: '/paciente/compartilhar',
+  },
   { id: 'permissions', label: 'Autorizações', icon: 'shield' },
   { id: 'audit', label: 'Auditoria', icon: 'document' },
 ]

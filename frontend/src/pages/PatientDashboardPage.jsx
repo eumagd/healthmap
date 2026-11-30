@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import PatientLayout from '../components/PatientLayout.jsx'
 import matchesSearch from '../utils/matchesSearch.js'
 import './PatientDashboardPage.css'
@@ -81,6 +82,7 @@ const metrics = [
 ]
 
 function PatientDashboardPage() {
+  const navigate = useNavigate()
   const [searchValue, setSearchValue] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -120,11 +122,7 @@ function PatientDashboardPage() {
         </div>
         <button
           className="patient-primary-action"
-          onClick={() =>
-            setNotice(
-              'O compartilhamento do histórico será implementado em uma próxima etapa.',
-            )
-          }
+          onClick={() => navigate('/paciente/compartilhar')}
           type="button"
         >
           <svg
