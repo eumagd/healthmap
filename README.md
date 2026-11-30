@@ -2,7 +2,7 @@
 
 Aplicação acadêmica baseada em blockchain para registrar e gerenciar históricos médicos. A proposta é preservar a integridade dos registros e permitir que pacientes controlem o compartilhamento de suas informações com profissionais autorizados.
 
-> **Estado atual:** A chain local compila e implanta os quatro contratos-base. O backend ainda não tem API e o frontend ainda não tem aplicação executável. As telas existentes são protótipos HTML estáticos. Os contratos, exceto parte do `HealthRegistry`, ainda são esqueletos e não implementam o fluxo do produto.
+> **Estado atual:** A chain local compila e implanta os quatro contratos-base. O frontend React/Vite já tem as telas principais, mas ainda usa dados demonstrativos e não está conectado à API ou à blockchain. O backend ainda não tem API. Os contratos, exceto parte do `HealthRegistry`, ainda são esqueletos e não implementam o fluxo do produto.
 
 ## Situação por camada
 
@@ -24,7 +24,7 @@ O diretório `backend/src/chain/` contém os artefatos exportados pela chain. Ai
 
 ### Frontend
 
-O diretório `screens/` contém protótipos HTML estáticos das telas de paciente, médico e laboratório. Eles não estão ligados à blockchain nem a uma API. Ainda não há aplicação React/Vite executável. `frontend/src/contracts/` contém somente os artefatos exportados pelo deploy.
+O diretório `frontend/` contém a aplicação React/Vite com as telas de paciente, médico e laboratório. Os dados e ações que dependem de persistência ainda são demonstrativos e não estão conectados à blockchain ou a uma API. `frontend/src/contracts/` contém somente os artefatos exportados pelo deploy.
 
 ## Requisitos
 
@@ -87,6 +87,17 @@ Resposta esperada:
 
 `0x7a69` corresponde ao chainId `31337`. A URL da RPC não é uma página web: abrir `http://127.0.0.1:8545` no navegador não exibe uma interface. Para conectar uma carteira local, use RPC `http://127.0.0.1:8545` e chainId `31337`.
 
+### Executar o frontend
+
+Na raiz do repositório, instale as dependências e inicie o Vite:
+
+```powershell
+npm --prefix frontend install
+npm --prefix frontend run dev
+```
+
+Para validar as alterações do frontend, use `npm --prefix frontend run lint` e `npm --prefix frontend run build`.
+
 ## Comandos disponíveis na chain
 
 Na pasta `healthmap/chain`:
@@ -102,6 +113,6 @@ Na pasta `healthmap/chain`:
 
 1. Completar e testar os contratos, começando por cadastro e registros médicos.
 2. Criar a API Express, o SQLite e os serviços de armazenamento.
-3. Implementar a aplicação frontend e conectar as telas aos contratos e à API.
+3. Conectar as telas existentes do frontend à API e aos contratos.
 4. Integrar autorização, criptografia e auditoria antes de qualquer demonstração ponta a ponta.
 
