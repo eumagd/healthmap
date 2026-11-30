@@ -1,0 +1,115 @@
+.authorizations-heading h1 {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: -0.01em;
+}
+
+.authorizations-heading p {
+  margin: 4px 0 0;
+  color: var(--hm-text-muted);
+  font-size: 13px;
+}
+
+.authorization-status-filters {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid #b9ccd3;
+  border-radius: var(--hm-radius);
+  background: #fff;
+}
+
+.authorization-status-filter {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 14px;
+  border: 0;
+  background: transparent;
+  color: #3e505b;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.authorization-status-filter + .authorization-status-filter {
+  border-left: 1px solid #b9ccd3;
+}
+
+.authorization-status-filter.is-selected {
+  background: var(--hm-green);
+  color: #fff;
+}
+
+.authorization-status-filter:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 3px solid #78c8bb;
+  outline-offset: -3px;
+}
+
+.authorization-status-filter span {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.authorizations-table-card {
+  padding: 10px 12px;
+}
+
+.authorizations-table {
+  min-width: 760px;
+}
+
+.authorizations-table td strong {
+  display: block;
+  font-weight: 600;
+}
+
+.authorization-specialty {
+  display: block;
+  margin-top: 2px;
+  color: var(--hm-text-muted);
+  font-size: 12px;
+}
+
+.authorization-permissions {
+  white-space: nowrap;
+}
+
+.patient-badge.is-muted {
+  background: #e8edf0;
+  color: #3e505b;
+}
+
+.authorization-revoke-note {
+  padding: 12px 14px;
+  border: 1px solid #ebcf8f;
+  border-radius: var(--hm-radius);
+  background: #fdf3dc;
+  color: #6b4300;
+  font-size: 13px;
+}
+
+.authorization-revoke-note p {
+  margin: 4px 0 0;
+}
+
+@media (max-width: 480px) {
+  .authorization-status-filters {
+    width: 100%;
+  }
+
+  .authorization-status-filter {
+    flex: 1;
+    padding: 0 10px;
+  }
+
+  .authorizations-table-card {
+    padding: 8px;
+  }
+}
