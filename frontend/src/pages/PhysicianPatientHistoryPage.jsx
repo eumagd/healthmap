@@ -59,17 +59,12 @@ function PhysicianPatientHistoryPage() {
             Identidade {patient.identity} · acesso via token
           </p>
         </div>
-        <button
+        <Link
           className="physician-new-record"
-          onClick={() =>
-            setNotice(
-              'A criação de registros clínicos será disponibilizada em uma próxima etapa.',
-            )
-          }
-          type="button"
+          to={`/medico/pacientes/${patient.id}/registro/novo`}
         >
           Novo registro
-        </button>
+        </Link>
       </div>
 
       <p className="physician-access-summary">

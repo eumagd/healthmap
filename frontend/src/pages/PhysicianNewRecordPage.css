@@ -1,0 +1,249 @@
+.physician-record-heading h1 {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: -0.01em;
+}
+
+.physician-record-heading p {
+  margin: 4px 0 0;
+  color: var(--hm-text-muted);
+  font-size: 13px;
+}
+
+.physician-record-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.physician-record-form {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.physician-record-types {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--hm-input-border);
+  border-radius: var(--hm-radius);
+}
+
+.physician-record-type {
+  min-height: 40px;
+  flex: 1;
+  padding: 8px 10px;
+  border: 0;
+  background: #fff;
+  color: #3e505b;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.physician-record-type + .physician-record-type {
+  border-left: 1px solid var(--hm-input-border);
+}
+
+.physician-record-type.is-selected {
+  background: var(--hm-green);
+  color: #fff;
+}
+
+.physician-record-type:focus-visible,
+.physician-cancel-record:focus-visible,
+.physician-submit-record:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 3px solid #78c8bb;
+  outline-offset: 2px;
+}
+
+.physician-record-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: #26363f;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.physician-record-field input,
+.physician-record-field textarea {
+  width: 100%;
+  min-height: 40px;
+  padding: 10px 12px;
+  border: 1px solid var(--hm-input-border);
+  border-radius: var(--hm-radius);
+  background: #fff;
+  color: var(--hm-text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.physician-record-field textarea {
+  min-height: 190px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.physician-record-field input:focus-visible,
+.physician-record-field textarea:focus-visible {
+  outline: 3px solid #78c8bb;
+  outline-offset: 2px;
+}
+
+.physician-record-attachment {
+  color: var(--hm-text-muted);
+  font-size: 12px;
+}
+
+.physician-record-permission {
+  padding: 10px 12px;
+  border: 1px solid;
+  border-radius: var(--hm-radius);
+  font-size: 13px;
+}
+
+.physician-record-permission.is-allowed {
+  border-color: #b5ddd6;
+  background: var(--hm-green-light);
+  color: var(--hm-green-dark);
+}
+
+.physician-record-permission.is-denied {
+  border-color: #ebcf8f;
+  background: #fdf3dc;
+  color: #6b4300;
+}
+
+.physician-record-error {
+  margin: 0;
+  color: #9b1c1c;
+  font-size: 13px;
+}
+
+.physician-record-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.physician-cancel-record,
+.physician-submit-record {
+  display: inline-flex;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  border: 1px solid var(--hm-green);
+  border-radius: var(--hm-radius);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.physician-cancel-record {
+  background: #fff;
+  color: var(--hm-green-hover);
+}
+
+.physician-submit-record {
+  background: var(--hm-green);
+  color: #fff;
+  cursor: pointer;
+}
+
+.physician-submit-record:hover:not(:disabled) {
+  border-color: var(--hm-green-hover);
+  background: var(--hm-green-hover);
+}
+
+.physician-submit-record:disabled {
+  border-color: #b9ccd3;
+  background: #e8edf0;
+  color: #55656f;
+  cursor: not-allowed;
+}
+
+.physician-record-info h2 {
+  margin: 0 0 12px;
+  font-size: 15px;
+}
+
+.physician-record-info dl {
+  margin: 0;
+}
+
+.physician-record-info dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-bottom: 1px solid #eef2f4;
+  font-size: 13px;
+}
+
+.physician-record-info dl > div:last-child {
+  border-bottom: 0;
+}
+
+.physician-record-info dt {
+  color: var(--hm-text-muted);
+}
+
+.physician-record-info dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+
+.physician-record-encryption {
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid #b5ddd6;
+  border-radius: var(--hm-radius);
+  background: var(--hm-green-light);
+  color: var(--hm-green-dark);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.physician-record-message h1 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.physician-record-message p {
+  margin: 6px 0 14px;
+  color: var(--hm-text-muted);
+}
+
+.physician-record-return {
+  color: var(--hm-green-hover);
+  font-weight: 600;
+}
+
+@media (max-width: 850px) {
+  .physician-record-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 480px) {
+  .physician-record-types {
+    flex-direction: column;
+  }
+
+  .physician-record-type + .physician-record-type {
+    border-top: 1px solid var(--hm-input-border);
+    border-left: 0;
+  }
+
+  .physician-record-actions > * {
+    flex: 1;
+  }
+}

@@ -11,6 +11,7 @@ const physicianPatients = [
       'Cirurgias e alteração de registros anteriores não estão autorizados.',
     authorizationToken: 'hm_7Kq2…x9Fa',
     authorizationExpiresAt: '07/12/2026',
+    canInsertTypes: ['Diagnóstico'],
     recordIds: ['exame-sangue', 'prescricao', 'exame-imagem'],
   },
   {
@@ -25,6 +26,7 @@ const physicianPatients = [
       'Exames, diagnósticos, cirurgias e alterações não estão autorizados.',
     authorizationToken: 'hm_3Lm8…q2Pa',
     authorizationExpiresAt: '02/12/2026',
+    canInsertTypes: [],
     recordIds: [],
   },
 ]
