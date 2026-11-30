@@ -180,6 +180,31 @@
   background: #fdf2f1;
 }
 
+.patient-manage {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid #b9ccd3;
+  border-radius: var(--hm-radius);
+  background: #fff;
+  color: var(--hm-green-hover);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.patient-manage:hover {
+  background: var(--hm-green-light);
+}
+
+.patient-manage:focus-visible {
+  outline: 3px solid #78c8bb;
+  outline-offset: 2px;
+}
+
 .patient-empty-cell {
   padding: 18px 10px !important;
   color: var(--hm-text-muted);
@@ -230,6 +255,7 @@
 
 .patient-sr-only {
   position: absolute;
+  left: 0;
   width: 1px;
   height: 1px;
   overflow: hidden;

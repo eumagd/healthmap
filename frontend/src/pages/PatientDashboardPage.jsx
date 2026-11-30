@@ -1,25 +1,9 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import PatientLayout from '../components/PatientLayout.jsx'
+import patientAuthorizations from '../data/patientAuthorizations.js'
 import matchesSearch from '../utils/matchesSearch.js'
 import './PatientDashboardPage.css'
-
-const authorizations = [
-  {
-    professional: 'Dra. Ana Souza',
-    specialty: 'Cardiologia',
-    access: 'Exames, prescrições',
-    expiration: '07/12 · 7 dias',
-    status: 'ok',
-  },
-  {
-    professional: 'Dr. Pedro Lima',
-    specialty: 'Clínico geral',
-    access: 'Observações',
-    expiration: '02/12 · 2 dias',
-    status: 'warning',
-  },
-]
 
 const records = [
   {
@@ -86,14 +70,16 @@ function PatientDashboardPage() {
   const [searchValue, setSearchValue] = useState('')
   const [notice, setNotice] = useState('')
 
-  const visibleAuthorizations = authorizations.filter((authorization) =>
-    matchesSearch(
-      searchValue,
-      authorization.professional,
-      authorization.specialty,
-      authorization.access,
-      authorization.expiration,
-    ),
+  const visibleAuthorizations = patientAuthorizations.filter(
+    (authorization) =>
+      authorization.status === 'active' &&
+      matchesSearch(
+        searchValue,
+        authorization.professional,
+        authorization.specialty,
+        authorization.documents,
+        authorization.dashboardExpiration,
+      ),
   )
   const visibleRecords = records.filter((record) =>
     matchesSearch(
@@ -182,26 +168,21 @@ function PatientDashboardPage() {
                           {authorization.specialty}
                         </span>
                       </td>
-                      <td>{authorization.access}</td>
+                      <td>{authorization.documents}</td>
                       <td>
                         <span
-                          className={`patient-badge is-${authorization.status}`}
+                          className={`patient-badge is-${authorization.statusTone}`}
                         >
-                          {authorization.expiration}
+                          {authorization.dashboardExpiration}
                         </span>
                       </td>
                       <td>
-                        <button
-                          className="patient-revoke"
-                          onClick={() =>
-                            setNotice(
-                              'A revogação de autorizações será implementada em uma próxima etapa.',
-                            )
-                          }
-                          type="button"
+                        <Link
+                          className="patient-manage"
+                          to="/paciente/autorizacoes"
                         >
-                          Revogar
-                        </button>
+                          Gerenciar
+                        </Link>
                       </td>
                     </tr>
                   ))}

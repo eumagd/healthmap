@@ -257,6 +257,7 @@
 
   .patient-navigation {
     width: 100%;
+    min-width: 0;
     flex-direction: row;
     overflow-x: auto;
   }

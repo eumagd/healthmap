@@ -16,7 +16,12 @@ const navigation = [
     icon: 'share',
     to: '/paciente/compartilhar',
   },
-  { id: 'permissions', label: 'Autorizações', icon: 'shield' },
+  {
+    id: 'permissions',
+    label: 'Autorizações',
+    icon: 'shield',
+    to: '/paciente/autorizacoes',
+  },
   { id: 'audit', label: 'Auditoria', icon: 'document' },
 ]
 
