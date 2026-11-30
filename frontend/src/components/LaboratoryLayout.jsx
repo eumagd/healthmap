@@ -4,7 +4,12 @@ import './LaboratoryLayout.css'
 
 const navigation = [
   { id: 'home', label: 'Início', icon: 'home', to: '/laboratorio' },
-  { id: 'insert', label: 'Inserir exame', icon: 'upload' },
+  {
+    id: 'insert',
+    label: 'Inserir exame',
+    icon: 'upload',
+    to: '/laboratorio/exames/novo',
+  },
   { id: 'uploads', label: 'Envios', icon: 'history' },
 ]
 
@@ -96,7 +101,7 @@ function LaboratoryLayout({
                   className={({ isActive }) =>
                     isActive ? 'lab-nav-item is-active' : 'lab-nav-item'
                   }
-                  end
+                  end={item.id === 'home'}
                   key={item.id}
                   to={item.to}
                 >

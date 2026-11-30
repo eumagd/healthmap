@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import LaboratoryLayout from '../components/LaboratoryLayout.jsx'
 import laboratoryUploads from '../data/laboratoryUploads.js'
 import matchesSearch from '../utils/matchesSearch.js'
@@ -52,14 +53,9 @@ function LaboratoryDashboardPage() {
           <h1>Painel do laboratório</h1>
           <p>Acompanhe os exames enviados e registrados.</p>
         </div>
-        <button
+        <Link
           className="lab-primary-action"
-          onClick={() =>
-            setNotice(
-              'A inserção de exames será disponibilizada em uma próxima etapa.',
-            )
-          }
-          type="button"
+          to="/laboratorio/exames/novo"
         >
           <svg
             aria-hidden="true"
@@ -74,7 +70,7 @@ function LaboratoryDashboardPage() {
             <path d="M5 12h14" />
           </svg>
           Novo exame
-        </button>
+        </Link>
       </div>
 
       <section aria-label="Resumo dos envios" className="lab-metrics">
