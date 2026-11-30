@@ -22,7 +22,12 @@ const navigation = [
     icon: 'shield',
     to: '/paciente/autorizacoes',
   },
-  { id: 'audit', label: 'Auditoria', icon: 'document' },
+  {
+    id: 'audit',
+    label: 'Auditoria',
+    icon: 'document',
+    to: '/paciente/auditoria',
+  },
 ]
 
 const iconPaths = {
