@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from 'react-router-dom'
 import LoginPage from './pages/LoginPage.jsx'
 import LaboratoryDashboardPage from './pages/LaboratoryDashboardPage.jsx'
 import LaboratoryExamUploadPage from './pages/LaboratoryExamUploadPage.jsx'
+import PhysicianDashboardPage from './pages/PhysicianDashboardPage.jsx'
 import PatientAuthorizationsPage from './pages/PatientAuthorizationsPage.jsx'
 import PatientAuditPage from './pages/PatientAuditPage.jsx'
 import PatientDashboardPage from './pages/PatientDashboardPage.jsx'
@@ -24,6 +25,7 @@ function App() {
         path="/laboratorio/exames/novo"
         element={<LaboratoryExamUploadPage />}
       />
+      <Route path="/medico" element={<PhysicianDashboardPage />} />
       <Route path="/paciente" element={<PatientDashboardPage />} />
       <Route
         path="/paciente/autorizacoes"
