@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import PatientLayout from '../components/PatientLayout.jsx'
+import matchesSearch from '../utils/matchesSearch.js'
 import './PatientDashboardPage.css'
 
 const authorizations = [
@@ -79,17 +80,6 @@ const metrics = [
   },
 ]
 
-function matchesSearch(query, ...values) {
-  const normalizedQuery = query.trim().toLocaleLowerCase('pt-BR')
-
-  return (
-    !normalizedQuery ||
-    values.some((value) =>
-      value.toLocaleLowerCase('pt-BR').includes(normalizedQuery),
-    )
-  )
-}
-
 function PatientDashboardPage() {
   const [searchValue, setSearchValue] = useState('')
   const [notice, setNotice] = useState('')
@@ -120,6 +110,7 @@ function PatientDashboardPage() {
       notice={notice}
       onNotice={setNotice}
       onSearchChange={setSearchValue}
+      pageTitle="Painel do paciente"
       searchValue={searchValue}
     >
       <div className="patient-page-heading">

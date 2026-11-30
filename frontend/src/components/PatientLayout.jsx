@@ -1,9 +1,15 @@
 import { useEffect } from 'react'
+import { NavLink } from 'react-router-dom'
 import './PatientLayout.css'
 
 const navigation = [
-  { id: 'home', label: 'Início', icon: 'home' },
-  { id: 'history', label: 'Histórico', icon: 'history' },
+  { id: 'home', label: 'Início', icon: 'home', to: '/paciente' },
+  {
+    id: 'history',
+    label: 'Histórico',
+    icon: 'history',
+    to: '/paciente/historico',
+  },
   { id: 'share', label: 'Compartilhar', icon: 'share' },
   { id: 'permissions', label: 'Autorizações', icon: 'shield' },
   { id: 'audit', label: 'Auditoria', icon: 'document' },
@@ -70,11 +76,12 @@ function PatientLayout({
   notice,
   onNotice,
   onSearchChange,
+  pageTitle,
   searchValue,
 }) {
   useEffect(() => {
-    document.title = 'HealthMap | Painel do paciente'
-  }, [])
+    document.title = `HealthMap | ${pageTitle}`
+  }, [pageTitle])
 
   return (
     <div className="patient-app">
@@ -87,31 +94,41 @@ function PatientLayout({
         </div>
 
         <nav aria-label="Navegação do paciente" className="patient-navigation">
-          {navigation.map((item) => (
-            <button
-              aria-current={item.id === 'home' ? 'page' : undefined}
-              className={
-                item.id === 'home'
-                  ? 'patient-nav-item is-active'
-                  : 'patient-nav-item'
-              }
-              key={item.id}
-              onClick={() => {
-                if (item.id === 'home') {
-                  onNotice('')
-                  return
-                }
+          {navigation.map((item) => {
+            if (item.to) {
+              return (
+                <NavLink
+                  className={({ isActive }) =>
+                    isActive
+                      ? 'patient-nav-item is-active'
+                      : 'patient-nav-item'
+                  }
+                  end
+                  key={item.id}
+                  to={item.to}
+                >
+                  <Icon name={item.icon} />
+                  <span>{item.label}</span>
+                </NavLink>
+              )
+            }
 
-                onNotice(
-                  `A tela “${item.label}” será implementada em uma próxima etapa.`,
-                )
-              }}
-              type="button"
-            >
-              <Icon name={item.icon} />
-              <span>{item.label}</span>
-            </button>
-          ))}
+            return (
+              <button
+                className="patient-nav-item"
+                key={item.id}
+                onClick={() =>
+                  onNotice(
+                    `A tela “${item.label}” será implementada em uma próxima etapa.`,
+                  )
+                }
+                type="button"
+              >
+                <Icon name={item.icon} />
+                <span>{item.label}</span>
+              </button>
+            )
+          })}
         </nav>
 
         <div className="patient-user">
