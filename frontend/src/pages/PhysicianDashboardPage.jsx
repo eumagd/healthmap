@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import PhysicianLayout from '../components/PhysicianLayout.jsx'
 import physicianPatients from '../data/physicianPatients.js'
 import matchesSearch from '../utils/matchesSearch.js'
@@ -101,17 +102,12 @@ function PhysicianDashboardPage() {
                       </span>
                     </td>
                     <td>
-                      <button
+                      <Link
                         className="physician-open"
-                        onClick={() =>
-                          setNotice(
-                            'O acesso ao histórico do paciente será implementado em uma próxima etapa.',
-                          )
-                        }
-                        type="button"
+                        to={`/medico/pacientes/${patient.id}`}
                       >
                         Abrir
-                      </button>
+                      </Link>
                     </td>
                   </tr>
                 ))}

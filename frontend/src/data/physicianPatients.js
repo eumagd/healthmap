@@ -6,6 +6,12 @@ const physicianPatients = [
     access: 'Exames, prescrições',
     expiresIn: '7 dias',
     status: 'ok',
+    permissionsSummary: 'ver exames e prescrições · inserir diagnóstico',
+    restrictedSummary:
+      'Cirurgias e alteração de registros anteriores não estão autorizados.',
+    authorizationToken: 'hm_7Kq2…x9Fa',
+    authorizationExpiresAt: '07/12/2026',
+    recordIds: ['exame-sangue', 'prescricao', 'exame-imagem'],
   },
   {
     id: 'maria-lima',
@@ -14,6 +20,12 @@ const physicianPatients = [
     access: 'Prescrições',
     expiresIn: '2 dias',
     status: 'warning',
+    permissionsSummary: 'ver prescrições',
+    restrictedSummary:
+      'Exames, diagnósticos, cirurgias e alterações não estão autorizados.',
+    authorizationToken: 'hm_3Lm8…q2Pa',
+    authorizationExpiresAt: '02/12/2026',
+    recordIds: [],
   },
 ]
 

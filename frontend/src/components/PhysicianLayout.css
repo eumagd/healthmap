@@ -82,7 +82,9 @@
 
 .physician-nav-item:focus-visible,
 .physician-notifications:focus-visible,
-.physician-open:focus-visible {
+.physician-open:focus-visible,
+.physician-new-record:focus-visible,
+.physician-view-record:focus-visible {
   outline: 3px solid #78c8bb;
   outline-offset: 2px;
 }
