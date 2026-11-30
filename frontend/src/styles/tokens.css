@@ -1,0 +1,12 @@
+:root {
+  --hm-green: #0f766e;
+  --hm-green-dark: #0b4f49;
+  --hm-green-hover: #0b5f58;
+  --hm-green-light: #e3f3f0;
+  --hm-background: #f4f7f8;
+  --hm-border: #d5dee3;
+  --hm-input-border: #b9ccd3;
+  --hm-text: #12202b;
+  --hm-text-muted: #55656f;
+  --hm-radius: 8px;
+}
