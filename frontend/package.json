@@ -10,7 +10,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@noble/curves": "^1.8.0",
     "@tailwindcss/vite": "^4.3.5",
+    "ethers": "^6.13.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.7",
