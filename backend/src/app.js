@@ -172,7 +172,7 @@ export function createApp({
       }
 
       const user = db.prepare(`
-        SELECT address, role, name, email
+        SELECT address, role, name, email, crm, specialty, cnpj
         FROM users
         WHERE address = ? AND role = ?
       `).get(address, requestedRole)
@@ -187,29 +187,62 @@ export function createApp({
 
       const token = crypto.randomBytes(32).toString('hex')
       sessions.set(token, {
+        token,
         address,
         role: requestedRole,
         expiresAt: now() + sessionTtlMs,
       })
 
-      res.json({ token, address, role: requestedRole, name: user.name })
+      res.json({
+        token,
+        address,
+        role: requestedRole,
+        name: user.name,
+        crm: user.crm,
+        specialty: user.specialty,
+        cnpj: user.cnpj,
+        expiresAt: sessions.get(token).expiresAt,
+      })
     } catch {
       res.status(401).json({ error: 'Assinatura inválida.' })
     }
   })
 
-  app.get('/api/auth/me', requireSession, (req, res) => {
-    const user = db.prepare(`
-      SELECT address, role, name, email
-      FROM users
-      WHERE address = ? AND role = ?
-    `).get(req.auth.address, req.auth.role)
-
-    if (!user) {
-      res.status(404).json({ error: 'Usuário não encontrado.' })
+  app.get('/api/auth/me', requireSession, async (req, res) => {
+    if (!registry) {
+      res.status(503).json({ error: 'A blockchain local não está configurada.' })
       return
     }
-    res.json(user)
+
+    try {
+      const identity = await registry.getIdentity(req.auth.address)
+      if (
+        identity.registeredAt === 0n ||
+        identity.status !== 2n ||
+        identity.role !== BigInt(roleMap[req.auth.role])
+      ) {
+        res.status(403).json({ error: 'A identidade não está mais autorizada.' })
+        return
+      }
+
+      const user = db.prepare(`
+        SELECT address, role, name, email, crm, specialty, cnpj
+        FROM users
+        WHERE address = ? AND role = ?
+      `).get(req.auth.address, req.auth.role)
+
+      if (!user) {
+        sessions.delete(req.auth.token)
+        res.status(404).json({ error: 'Usuário não encontrado.' })
+        return
+      }
+      res.json({
+        ...user,
+        expiresAt: req.auth.expiresAt,
+      })
+    } catch {
+      res.status(502).json({ error: 'Não foi possível validar a identidade na blockchain.' })
+    }
   })
 
   app.post('/api/auth/logout', requireSession, (req, res) => {

@@ -40,7 +40,7 @@ O login usa nonce e assinatura EIP-191:
 
 1. `POST /api/auth/nonce` recebe o endereço da carteira.
 2. `POST /api/auth/verify` recebe endereço, perfil, nonce e assinatura.
-3. `GET /api/auth/me` exige `Authorization: Bearer <token>`.
+3. `GET /api/auth/me` exige `Authorization: Bearer <token>` e revalida o estado/perfil na blockchain.
 4. `POST /api/auth/logout` encerra a sessão autenticada.
 
 Uma nonce expira em 10 minutos e não pode ser reutilizada. A sessão expira em 8 horas.

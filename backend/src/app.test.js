@@ -146,6 +146,20 @@ test('nonce autentica assinatura e cria sessao de perfil', async () => {
     assert.equal(meResponse.status, 200)
     const me = await meResponse.json()
     assert.equal(me.address, address)
+    assert.equal(me.name, 'Paciente Assinado')
+    assert.ok(me.expiresAt > Date.now())
+
+    const ownUserResponse = await fetch(
+      `http://127.0.0.1:${port}/api/users/${address}`,
+      { headers: { Authorization: `Bearer ${session.token}` } },
+    )
+    assert.equal(ownUserResponse.status, 200)
+
+    const otherUserResponse = await fetch(
+      `http://127.0.0.1:${port}/api/users/0x1111111111111111111111111111111111111111`,
+      { headers: { Authorization: `Bearer ${session.token}` } },
+    )
+    assert.equal(otherUserResponse.status, 403)
 
     const replayResponse = await fetch(`http://127.0.0.1:${port}/api/auth/verify`, {
       method: 'POST',
@@ -158,6 +172,17 @@ test('nonce autentica assinatura e cria sessao de perfil', async () => {
       }),
     })
     assert.equal(replayResponse.status, 401)
+
+    const logoutResponse = await fetch(`http://127.0.0.1:${port}/api/auth/logout`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${session.token}` },
+    })
+    assert.equal(logoutResponse.status, 204)
+
+    const loggedOutResponse = await fetch(`http://127.0.0.1:${port}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${session.token}` },
+    })
+    assert.equal(loggedOutResponse.status, 401)
   } finally {
     await new Promise((resolve) => server.close(resolve))
     db.close()
@@ -467,6 +492,63 @@ test('rejeita acesso protegido depois da expiracao da sessao', async () => {
       headers: { Authorization: `Bearer ${session.token}` },
     })
     assert.equal(meResponse.status, 401)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+    db.close()
+  }
+})
+
+test('revoga acesso da sessao quando identidade deixa de estar validada', async () => {
+  const db = openMemoryDatabase()
+  const wallet = Wallet.createRandom()
+  const address = wallet.address.toLowerCase()
+  let identityStatus = 2n
+
+  db.prepare(`
+    INSERT INTO users (address, role, name, email, cpf)
+    VALUES (?, 'patient', 'Paciente', 'paciente@example.com', ?)
+  `).run(address, '52998224725')
+
+  const app = createApp({
+    db,
+    registry: {
+      getIdentity: async () => ({
+        registeredAt: 100n,
+        status: identityStatus,
+        role: 1n,
+      }),
+    },
+  })
+  const server = app.listen(0)
+  await new Promise((resolve) => server.once('listening', resolve))
+  const port = server.address().port
+
+  try {
+    const nonceResponse = await fetch(`http://127.0.0.1:${port}/api/auth/nonce`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address }),
+    })
+    const nonceData = await nonceResponse.json()
+    const signature = await wallet.signMessage(nonceData.message)
+    const verifyResponse = await fetch(`http://127.0.0.1:${port}/api/auth/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        address,
+        nonce: nonceData.nonce,
+        signature,
+        role: 'patient',
+      }),
+    })
+    const session = await verifyResponse.json()
+    assert.equal(verifyResponse.status, 200)
+
+    identityStatus = 3n
+    const meResponse = await fetch(`http://127.0.0.1:${port}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${session.token}` },
+    })
+    assert.equal(meResponse.status, 403)
   } finally {
     await new Promise((resolve) => server.close(resolve))
     db.close()
