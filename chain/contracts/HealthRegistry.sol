@@ -23,6 +23,7 @@ contract HealthRegistry is Ownable {
     error AlreadyRegistered();
     error InvalidRole();
     error InvalidPublicKey();
+    error IdentityNotFound();
 
     constructor() Ownable(msg.sender) {}
 
@@ -37,13 +38,23 @@ contract HealthRegistry is Ownable {
     }
 
     function validate(address account) external onlyOwner {
-        identities[account].status = Status.Validated;
+        Identity storage identity = identities[account];
+        if (identity.registeredAt == 0) revert IdentityNotFound();
+
+        identity.status = Status.Validated;
         emit IdentityValidated(account);
     }
 
     function suspend(address account) external onlyOwner {
-        identities[account].status = Status.Suspended;
+        Identity storage identity = identities[account];
+        if (identity.registeredAt == 0) revert IdentityNotFound();
+
+        identity.status = Status.Suspended;
         emit IdentitySuspended(account);
+    }
+
+    function hasIdentity(address account) external view returns (bool) {
+        return identities[account].registeredAt != 0;
     }
 
     function getIdentity(address account) external view returns (Identity memory) {
