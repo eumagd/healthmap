@@ -67,8 +67,11 @@ function SignupPage() {
         signer,
       )
 
-      const tx = await registry.register(role, publicKey)
-      await tx.wait()
+      const hasIdentity = await registry.hasIdentity(address)
+      if (!hasIdentity) {
+        const tx = await registry.register(role, publicKey)
+        await tx.wait()
+      }
 
       const response = await fetch('http://localhost:3001/api/users', {
         method: 'POST',

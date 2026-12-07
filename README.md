@@ -2,7 +2,7 @@
 
 Aplicação acadêmica baseada em blockchain para registrar e gerenciar históricos médicos. A proposta é preservar a integridade dos registros e permitir que pacientes controlem o compartilhamento de suas informações com profissionais autorizados.
 
-> **Estado atual:** A chain local compila e implanta os quatro contratos-base. O frontend React/Vite já tem as telas principais, mas ainda usa dados demonstrativos e não está conectado à API ou à blockchain. O backend ainda não tem API. Os contratos, exceto parte do `HealthRegistry`, ainda são esqueletos e não implementam o fluxo do produto.
+> **Estado atual:** O cadastro e o login por carteira estão integrados ao backend e ao `HealthRegistry`. Os contratos de registros médicos com hash estão implementados. As demais áreas ainda contêm dados demonstrativos até serem integradas aos serviços posteriores.
 
 ## Situação por camada
 
@@ -44,6 +44,16 @@ O login usa nonce e assinatura EIP-191:
 4. `POST /api/auth/logout` encerra a sessão autenticada.
 
 Uma nonce expira em 10 minutos e não pode ser reutilizada. A sessão expira em 8 horas.
+
+### Interface de autenticação
+
+O login solicita o endereço da carteira, gera uma nonce no backend e pede a assinatura da mensagem ao usuário. Após a verificação, a interface salva a sessão e redireciona para a área correspondente:
+
+- `patient` → `/paciente`
+- `doctor` → `/medico`
+- `lab` → `/laboratorio`
+
+As rotas protegidas impedem que uma sessão use uma área exclusiva de outro perfil.
 
 ### Frontend
 
@@ -130,7 +140,7 @@ Na pasta `healthmap/chain`:
 | `npm run compile` | Compila os contratos |
 | `npm run node` | Inicia o nó local Hardhat |
 | `npm run deploy:local` | Implanta contratos no nó local e exporta artefatos |
-| `npm test` | Executa os testes Hardhat; ainda não há testes do projeto |
+| `npm test` | Executa todos os testes e validações existentes da chain, backend e frontend |
 
 ## Próximos passos previstos
 

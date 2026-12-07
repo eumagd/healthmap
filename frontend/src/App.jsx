@@ -1,4 +1,4 @@
-import { Navigate, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
 import LoginPage from './pages/LoginPage.jsx'
 import LaboratoryDashboardPage from './pages/LaboratoryDashboardPage.jsx'
 import LaboratoryExamUploadPage from './pages/LaboratoryExamUploadPage.jsx'
@@ -13,53 +13,111 @@ import PatientHistoryPage from './pages/PatientHistoryPage.jsx'
 import PatientRecordDetailPage from './pages/PatientRecordDetailPage.jsx'
 import PatientShareHistoryPage from './pages/PatientShareHistoryPage.jsx'
 import SignupPage from './pages/SignupPage.jsx'
+import ProtectedRoute, { ProfileRedirect } from './components/ProtectedRoute.jsx'
 
 function App() {
   return (
     <Routes>
-      <Route path="/" element={<Navigate to="/login" replace />} />
+      <Route path="/" element={<ProfileRedirect />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/cadastro" element={<SignupPage />} />
       <Route
         path="/laboratorio"
-        element={<LaboratoryDashboardPage />}
+        element={
+          <ProtectedRoute allowedRole="lab">
+            <LaboratoryDashboardPage />
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/laboratorio/exames/novo"
-        element={<LaboratoryExamUploadPage />}
+        element={
+          <ProtectedRoute allowedRole="lab">
+            <LaboratoryExamUploadPage />
+          </ProtectedRoute>
+        }
       />
-      <Route path="/medico" element={<PhysicianDashboardPage />} />
+      <Route
+        path="/medico"
+        element={
+          <ProtectedRoute allowedRole="doctor">
+            <PhysicianDashboardPage />
+          </ProtectedRoute>
+        }
+      />
       <Route
         path="/medico/pacientes/:patientId"
-        element={<PhysicianPatientHistoryPage />}
+        element={
+          <ProtectedRoute allowedRole="doctor">
+            <PhysicianPatientHistoryPage />
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/medico/pacientes/:patientId/registro/novo"
-        element={<PhysicianNewRecordPage />}
+        element={
+          <ProtectedRoute allowedRole="doctor">
+            <PhysicianNewRecordPage />
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/medico/pacientes/:patientId/registro/:recordId/correcao"
-        element={<PhysicianRecordCorrectionPage />}
+        element={
+          <ProtectedRoute allowedRole="doctor">
+            <PhysicianRecordCorrectionPage />
+          </ProtectedRoute>
+        }
       />
-      <Route path="/paciente" element={<PatientDashboardPage />} />
+      <Route
+        path="/paciente"
+        element={
+          <ProtectedRoute allowedRole="patient">
+            <PatientDashboardPage />
+          </ProtectedRoute>
+        }
+      />
       <Route
         path="/paciente/autorizacoes"
-        element={<PatientAuthorizationsPage />}
+        element={
+          <ProtectedRoute allowedRole="patient">
+            <PatientAuthorizationsPage />
+          </ProtectedRoute>
+        }
       />
-      <Route path="/paciente/auditoria" element={<PatientAuditPage />} />
+      <Route
+        path="/paciente/auditoria"
+        element={
+          <ProtectedRoute allowedRole="patient">
+            <PatientAuditPage />
+          </ProtectedRoute>
+        }
+      />
       <Route
         path="/paciente/historico"
-        element={<PatientHistoryPage />}
+        element={
+          <ProtectedRoute allowedRole="patient">
+            <PatientHistoryPage />
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/paciente/historico/:recordId"
-        element={<PatientRecordDetailPage />}
+        element={
+          <ProtectedRoute allowedRole="patient">
+            <PatientRecordDetailPage />
+          </ProtectedRoute>
+        }
       />
       <Route
         path="/paciente/compartilhar"
-        element={<PatientShareHistoryPage />}
+        element={
+          <ProtectedRoute allowedRole="patient">
+            <PatientShareHistoryPage />
+          </ProtectedRoute>
+        }
       />
-      <Route path="*" element={<Navigate to="/login" replace />} />
+      <Route path="*" element={<ProfileRedirect />} />
     </Routes>
   )
 }

@@ -78,6 +78,26 @@
   color: #78868d;
 }
 
+.login-wallet {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px;
+  border: 1px solid var(--hm-input-border);
+  border-radius: var(--hm-radius);
+  background: #f8fbfa;
+  color: #26363f;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.login-wallet p {
+  margin: 0;
+  color: var(--hm-text-muted);
+  overflow-wrap: anywhere;
+  font-weight: 400;
+}
+
 .login-options {
   display: flex;
   align-items: center;
@@ -133,6 +153,11 @@
 .login-submit:hover {
   border-color: var(--hm-green-hover);
   background: var(--hm-green-hover);
+}
+
+.login-submit:disabled {
+  cursor: wait;
+  opacity: 0.65;
 }
 
 .login-message {
