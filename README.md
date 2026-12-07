@@ -34,6 +34,17 @@ A API ficará disponível em `http://localhost:3001`. O cadastro usa `POST /api/
 
 O arquivo SQLite é criado em `backend/src/db/healthmap.sqlite`. Ele está ignorado pelo Git.
 
+### Autenticação por carteira
+
+O login usa nonce e assinatura EIP-191:
+
+1. `POST /api/auth/nonce` recebe o endereço da carteira.
+2. `POST /api/auth/verify` recebe endereço, perfil, nonce e assinatura.
+3. `GET /api/auth/me` exige `Authorization: Bearer <token>`.
+4. `POST /api/auth/logout` encerra a sessão autenticada.
+
+Uma nonce expira em 10 minutos e não pode ser reutilizada. A sessão expira em 8 horas.
+
 ### Frontend
 
 O diretório `frontend/` contém a aplicação React/Vite com as telas de paciente, médico e laboratório. Os dados e ações que dependem de persistência ainda são demonstrativos e não estão conectados à blockchain ou a uma API. `frontend/src/contracts/` contém somente os artefatos exportados pelo deploy.

@@ -4,6 +4,7 @@ import Database from 'better-sqlite3'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { Wallet } from 'ethers'
 import { createApp } from './app.js'
 import { isValidCnpj, isValidCpf } from './validation.js'
 
@@ -86,6 +87,141 @@ test('endpoint rejeita documento invalido', async () => {
       }),
     })
     assert.equal(response.status, 400)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+    db.close()
+  }
+})
+
+test('nonce autentica assinatura e cria sessao de perfil', async () => {
+  const db = openMemoryDatabase()
+  const wallet = Wallet.createRandom()
+  const address = wallet.address.toLowerCase()
+
+  db.prepare(`
+    INSERT INTO users (address, role, name, email, cpf)
+    VALUES (?, 'patient', 'Paciente Assinado', 'assinado@example.com', ?)
+  `).run(address, '52998224725')
+
+  const registry = {
+    getIdentity: async () => ({
+      registeredAt: 100n,
+      status: 2n,
+      role: 1n,
+    }),
+  }
+  const app = createApp({ db, registry })
+  const server = app.listen(0)
+  await new Promise((resolve) => server.once('listening', resolve))
+  const port = server.address().port
+
+  try {
+    const nonceResponse = await fetch(`http://127.0.0.1:${port}/api/auth/nonce`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address }),
+    })
+    assert.equal(nonceResponse.status, 200)
+    const nonceData = await nonceResponse.json()
+
+    const signature = await wallet.signMessage(nonceData.message)
+    const verifyResponse = await fetch(`http://127.0.0.1:${port}/api/auth/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        address,
+        nonce: nonceData.nonce,
+        signature,
+        role: 'patient',
+      }),
+    })
+    assert.equal(verifyResponse.status, 200)
+    const session = await verifyResponse.json()
+    assert.equal(session.role, 'patient')
+    assert.ok(session.token)
+
+    const meResponse = await fetch(`http://127.0.0.1:${port}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${session.token}` },
+    })
+    assert.equal(meResponse.status, 200)
+    const me = await meResponse.json()
+    assert.equal(me.address, address)
+
+    const replayResponse = await fetch(`http://127.0.0.1:${port}/api/auth/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        address,
+        nonce: nonceData.nonce,
+        signature,
+        role: 'patient',
+      }),
+    })
+    assert.equal(replayResponse.status, 401)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+    db.close()
+  }
+})
+
+test('rejeita assinatura de outra carteira e perfil incompativel', async () => {
+  const db = openMemoryDatabase()
+  const wallet = Wallet.createRandom()
+  const otherWallet = Wallet.createRandom()
+  const address = wallet.address.toLowerCase()
+
+  db.prepare(`
+    INSERT INTO users (address, role, name, email, cpf)
+    VALUES (?, 'patient', 'Paciente', 'paciente@example.com', ?)
+  `).run(address, '52998224725')
+
+  const app = createApp({
+    db,
+    registry: {
+      getIdentity: async () => ({
+        registeredAt: 100n,
+        status: 2n,
+        role: 1n,
+      }),
+    },
+  })
+  const server = app.listen(0)
+  await new Promise((resolve) => server.once('listening', resolve))
+  const port = server.address().port
+
+  try {
+    const nonceResponse = await fetch(`http://127.0.0.1:${port}/api/auth/nonce`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address }),
+    })
+    const nonceData = await nonceResponse.json()
+    const wrongSignature = await otherWallet.signMessage(nonceData.message)
+
+    const wrongSignerResponse = await fetch(`http://127.0.0.1:${port}/api/auth/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        address,
+        nonce: nonceData.nonce,
+        signature: wrongSignature,
+        role: 'patient',
+      }),
+    })
+    assert.equal(wrongSignerResponse.status, 401)
+
+    const wrongRoleSignature = await wallet.signMessage(nonceData.message)
+    const wrongRoleResponse = await fetch(`http://127.0.0.1:${port}/api/auth/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        address,
+        nonce: nonceData.nonce,
+        signature: wrongRoleSignature,
+        role: 'doctor',
+      }),
+    })
+    assert.equal(wrongRoleResponse.status, 403)
   } finally {
     await new Promise((resolve) => server.close(resolve))
     db.close()
