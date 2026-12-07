@@ -2,7 +2,7 @@
 
 Aplicação acadêmica baseada em blockchain para registrar e gerenciar históricos médicos. A proposta é preservar a integridade dos registros e permitir que pacientes controlem o compartilhamento de suas informações com profissionais autorizados.
 
-> **Estado atual:** A chain local compila e implanta os quatro contratos-base. O frontend React/Vite já tem as telas principais, mas ainda usa dados demonstrativos e não está conectado à API ou à blockchain. O backend ainda não tem API. Os contratos, exceto parte do `HealthRegistry`, ainda são esqueletos e não implementam o fluxo do produto.
+> **Estado atual:** O cadastro e o login por carteira estão integrados ao backend e ao `HealthRegistry`. Os contratos de registros médicos com hash estão implementados. As demais áreas ainda contêm dados demonstrativos até serem integradas aos serviços posteriores.
 
 ## Situação por camada
 
@@ -10,17 +10,50 @@ Aplicação acadêmica baseada em blockchain para registrar e gerenciar históri
 
 - Projeto Hardhat 2 em `chain/`, CommonJS, Solidity `0.8.20`, rede local com chainId `31337`.
 - Contratos presentes: `HealthRegistry`, `MedicalRecords`, `AccessGrants` e `AuditLog`.
-- `HealthRegistry` tem uma implementação inicial de cadastro, consulta, validação e suspensão.
-- `MedicalRecords` e `AccessGrants` têm assinaturas/interfaces previstas, mas não têm lógica implementada.
+- `HealthRegistry` implementa cadastro, consulta, validação e suspensão de identidades por perfil.
+- `MedicalRecords` implementa registros com hash, autoria, data, rastreabilidade e correções.
+- `AccessGrants` ainda é um esqueleto sem lógica implementada.
 - `AuditLog` é apenas um esqueleto: a configuração de escritores ainda não está integrada ao deploy.
 - O script `chain/scripts/deploy.js` implanta os quatro contratos e exporta artefatos e `addresses.json` para `frontend/src/contracts/` e `backend/src/chain/`.
-- Ainda não há testes de contrato.
+- A suíte da chain testa o fluxo de identidades e registros médicos básicos.
 
 Esses contratos são apenas para desenvolvimento local. Não use os esqueletos como sistema médico ou em uma rede pública.
 
 ### Backend
 
-O diretório `backend/src/chain/` contém os artefatos exportados pela chain. Ainda não há servidor Express, rotas, serviços, banco SQLite, autenticação ou armazenamento de documentos. Portanto, **não há comando para iniciar uma API neste momento**.
+A API mínima de cadastro está em `backend/src/`. Ela usa Express, SQLite e ethers para validar a identidade registrada no `HealthRegistry`.
+
+Inicie a API em outro terminal:
+
+```powershell
+npm --prefix backend install
+npm run backend:start
+```
+
+A API ficará disponível em `http://localhost:3001`. O cadastro usa `POST /api/users` e a consulta usa `GET /api/users/:address`.
+
+O arquivo SQLite é criado em `backend/src/db/healthmap.sqlite`. Ele está ignorado pelo Git.
+
+### Autenticação por carteira
+
+O login usa nonce e assinatura EIP-191:
+
+1. `POST /api/auth/nonce` recebe o endereço da carteira.
+2. `POST /api/auth/verify` recebe endereço, perfil, nonce e assinatura.
+3. `GET /api/auth/me` exige `Authorization: Bearer <token>`.
+4. `POST /api/auth/logout` encerra a sessão autenticada.
+
+Uma nonce expira em 10 minutos e não pode ser reutilizada. A sessão expira em 8 horas.
+
+### Interface de autenticação
+
+O login solicita o endereço da carteira, gera uma nonce no backend e pede a assinatura da mensagem ao usuário. Após a verificação, a interface salva a sessão e redireciona para a área correspondente:
+
+- `patient` → `/paciente`
+- `doctor` → `/medico`
+- `lab` → `/laboratorio`
+
+As rotas protegidas impedem que uma sessão use uma área exclusiva de outro perfil.
 
 ### Frontend
 
@@ -107,7 +140,7 @@ Na pasta `healthmap/chain`:
 | `npm run compile` | Compila os contratos |
 | `npm run node` | Inicia o nó local Hardhat |
 | `npm run deploy:local` | Implanta contratos no nó local e exporta artefatos |
-| `npm test` | Executa os testes Hardhat; ainda não há testes do projeto |
+| `npm test` | Executa todos os testes e validações existentes da chain, backend e frontend |
 
 ## Próximos passos previstos
 

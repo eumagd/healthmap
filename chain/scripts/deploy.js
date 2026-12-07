@@ -37,12 +37,17 @@ async function main() {
   const network = await hre.ethers.provider.getNetwork();
   const addresses = {};
 
-  for (const contractName of [
-    "HealthRegistry",
-    "MedicalRecords",
-    "AccessGrants",
-    "AuditLog",
-  ]) {
+  const registryFactory = await hre.ethers.getContractFactory("HealthRegistry");
+  const registry = await registryFactory.deploy();
+  await registry.waitForDeployment();
+  addresses.HealthRegistry = await registry.getAddress();
+
+  const recordsFactory = await hre.ethers.getContractFactory("MedicalRecords");
+  const records = await recordsFactory.deploy(addresses.HealthRegistry);
+  await records.waitForDeployment();
+  addresses.MedicalRecords = await records.getAddress();
+
+  for (const contractName of ["AccessGrants", "AuditLog"]) {
     const contractFactory = await hre.ethers.getContractFactory(contractName);
     const contract = await contractFactory.deploy();
     await contract.waitForDeployment();

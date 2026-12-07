@@ -4,15 +4,19 @@
   "private": true,
   "description": "HealthMap: dApp acadêmico de históricos médicos com blockchain (UFAL, Blockchain e Web 3.0).",
   "scripts": {
-    "install:all": "npm --prefix chain install && npm --prefix frontend install",
+    "install:all": "npm --prefix chain install && npm --prefix backend install && npm --prefix frontend install",
+    "backend:dev": "npm --prefix backend run dev",
+    "backend:start": "npm --prefix backend start",
     "chain:compile": "npm --prefix chain run compile",
     "chain:node": "npm --prefix chain run node",
     "chain:deploy": "npm --prefix chain run deploy:local",
     "chain:test": "npm --prefix chain test",
+    "backend:test": "npm --prefix backend test",
     "front:dev": "npm --prefix frontend run dev",
     "front:build": "npm --prefix frontend run build",
     "front:lint": "npm --prefix frontend run lint",
-    "dev": "concurrently -n chain,front -c blue,green \"npm run chain:node\" \"npm run front:dev\""
+    "test": "npm run chain:test && npm run backend:test && npm run front:lint && npm run front:build",
+    "dev": "concurrently -n chain,back,front -c blue,magenta,green \"npm run chain:node\" \"npm run backend:dev\" \"npm run front:dev\""
   },
   "devDependencies": {
     "concurrently": "^9.0.0"

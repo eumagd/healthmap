@@ -1,6 +1,8 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { BrowserProvider } from 'ethers'
+import { Link, useNavigate } from 'react-router-dom'
 import AuthLayout from '../components/AuthLayout.jsx'
+import { storeSession } from '../services/auth.js'
 import './LoginPage.css'
 
 const profiles = [
@@ -12,10 +14,70 @@ const profiles = [
 function LoginPage() {
   const [selectedProfile, setSelectedProfile] = useState('patient')
   const [message, setMessage] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [remember, setRemember] = useState(false)
+  const [walletAddress, setWalletAddress] = useState('')
+  const navigate = useNavigate()
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
-    setMessage('A autenticação com carteira será integrada em uma próxima etapa.')
+    setMessage('')
+    setIsSubmitting(true)
+
+    if (!window.ethereum) {
+      setMessage('Instale ou habilite uma carteira Ethereum para continuar.')
+      setIsSubmitting(false)
+      return
+    }
+
+    try {
+      const provider = new BrowserProvider(window.ethereum)
+      await provider.send('eth_requestAccounts', [])
+      const signer = await provider.getSigner()
+      const address = (await signer.getAddress()).toLowerCase()
+      setWalletAddress(address)
+
+      const nonceResponse = await fetch('http://localhost:3001/api/auth/nonce', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address }),
+      })
+      const nonceData = await nonceResponse.json()
+      if (!nonceResponse.ok) {
+        throw new Error(nonceData.error || 'Não foi possível iniciar o login.')
+      }
+
+      const signature = await signer.signMessage(nonceData.message)
+      const role = selectedProfile === 'laboratory' ? 'lab' : selectedProfile
+      const verifyResponse = await fetch('http://localhost:3001/api/auth/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          address,
+          nonce: nonceData.nonce,
+          signature,
+          role,
+        }),
+      })
+      const session = await verifyResponse.json()
+      if (!verifyResponse.ok) {
+        throw new Error(session.error || 'Não foi possível autenticar.')
+      }
+
+      storeSession(session, remember)
+      setMessage(`Bem-vindo(a), ${session.name}.`)
+
+      const destinations = {
+        patient: '/paciente',
+        doctor: '/medico',
+        lab: '/laboratorio',
+      }
+      navigate(destinations[session.role], { replace: true })
+    } catch (error) {
+      setMessage(error.shortMessage || error.message || 'Não foi possível entrar.')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -47,46 +109,30 @@ function LoginPage() {
           ))}
         </div>
 
-        <label className="login-field" htmlFor="login-identity">
-          <span>E-mail ou CPF</span>
-          <input
-            autoComplete="username"
-            id="login-identity"
-            name="identity"
-            placeholder="voce@email.com"
-            type="text"
-          />
-        </label>
-
-        <label className="login-field" htmlFor="login-password">
-          <span>Senha</span>
-          <input
-            autoComplete="current-password"
-            id="login-password"
-            name="password"
-            placeholder="••••••••"
-            type="password"
-          />
-        </label>
+        <div className="login-wallet">
+          <span>Autenticação por carteira</span>
+          <p>
+            {walletAddress
+              ? `Carteira conectada: ${walletAddress.slice(0, 6)}...${walletAddress.slice(-4)}`
+              : 'Conecte sua carteira Ethereum. Você precisará assinar uma mensagem segura.'}
+          </p>
+        </div>
 
         <div className="login-options">
           <label className="remember-option" htmlFor="remember-session">
-            <input id="remember-session" name="remember-session" type="checkbox" />
+            <input
+              checked={remember}
+              id="remember-session"
+              name="remember-session"
+              onChange={(event) => setRemember(event.target.checked)}
+              type="checkbox"
+            />
             <span>Manter conectado</span>
           </label>
-          <button
-            className="text-action"
-            onClick={() =>
-              setMessage('A recuperação de acesso será definida em uma próxima etapa.')
-            }
-            type="button"
-          >
-            Esqueci a senha
-          </button>
         </div>
 
-        <button className="login-submit" type="submit">
-          Entrar
+        <button className="login-submit" type="submit" disabled={isSubmitting}>
+          {isSubmitting ? 'Autenticando...' : 'Entrar com carteira'}
         </button>
 
         {message && (
