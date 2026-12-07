@@ -67,23 +67,23 @@ O diretório `frontend/` contém a aplicação React/Vite com as telas de pacien
 
 ## Instalação e execução local
 
-Execute os comandos a partir da pasta `healthmap/chain`.
+Execute os comandos a partir da raiz do repositório.
 
-### 1. Instalar dependências e compilar
+### 1. Instalar dependências e compilar contratos
 
 ```powershell
-npm install
-npm run compile
+npm run install:all
+npm run chain:compile
 ```
 
 Uma saída `Nothing to compile` também é normal: significa que os contratos já estão compilados e não mudaram.
 
 ### 2. Iniciar a blockchain local
 
-Em um terminal, execute:
+Em um terminal, execute na raiz:
 
 ```powershell
-npm run node
+npm run chain:node
 ```
 
 Mantenha esse terminal aberto. O nó Hardhat escuta em `http://127.0.0.1:8545`.
@@ -92,10 +92,10 @@ Se aparecer `EADDRINUSE` para a porta `8545`, já existe um processo usando essa
 
 ### 3. Implantar os contratos
 
-Em **outro terminal**, entre novamente na pasta `healthmap/chain` e execute:
+Com o nó ativo, abra outro terminal na raiz e execute:
 
 ```powershell
-npm run deploy:local
+npm run chain:deploy
 ```
 
 O resultado deve listar os endereços dos quatro contratos e `chainId: 31337`. O deploy gera/atualiza os arquivos em:
@@ -121,9 +121,15 @@ Resposta esperada:
 
 `0x7a69` corresponde ao chainId `31337`. A URL da RPC não é uma página web: abrir `http://127.0.0.1:8545` no navegador não exibe uma interface. Para conectar uma carteira local, use RPC `http://127.0.0.1:8545` e chainId `31337`.
 
-### Executar o frontend
+### Iniciar backend e frontend
 
-Na raiz do repositório, instale as dependências e inicie o Vite:
+Após o deploy, inicie o backend em um terminal:
+
+```powershell
+npm run backend:start
+```
+
+Inicie o frontend em outro terminal:
 
 ```powershell
 npm --prefix frontend install
@@ -132,21 +138,33 @@ npm --prefix frontend run dev
 
 Para validar as alterações do frontend, use `npm --prefix frontend run lint` e `npm --prefix frontend run build`.
 
-## Comandos disponíveis na chain
+### Executar testes e verificações
 
-Na pasta `healthmap/chain`:
+Na raiz do repositório:
+
+```powershell
+npm test
+```
+
+Esse comando executa os testes da chain e backend, além do lint e build do frontend. O teste integrado real também foi verificado com uma carteira local na Hardhat network após o deploy.
+
+## Comandos disponíveis
+
+Execute os comandos da tabela na raiz do repositório:
+
 
 | Comando | Ação |
 |---|---|
-| `npm run compile` | Compila os contratos |
-| `npm run node` | Inicia o nó local Hardhat |
-| `npm run deploy:local` | Implanta contratos no nó local e exporta artefatos |
-| `npm test` | Executa todos os testes e validações existentes da chain, backend e frontend |
+| `npm run chain:compile` | Compila os contratos |
+| `npm run chain:node` | Inicia o nó local Hardhat |
+| `npm run chain:deploy` | Implanta contratos e exporta artefatos |
+| `npm run backend:start` | Inicia a API |
+| `npm run front:dev` | Inicia o frontend |
+| `npm test` | Executa testes da chain/backend, lint e build |
 
 ## Próximos passos previstos
 
-1. Completar e testar os contratos, começando por cadastro e registros médicos.
-2. Criar a API Express, o SQLite e os serviços de armazenamento.
-3. Conectar as telas existentes do frontend à API e aos contratos.
-4. Integrar autorização, criptografia e auditoria antes de qualquer demonstração ponta a ponta.
+1. Implementar o contrato de autorizações e o fluxo de concessão/revogação.
+2. Integrar auditoria dos registros e acessos.
+3. Implementar armazenamento criptografado de documentos e conectá-lo às telas.
 
