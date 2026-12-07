@@ -6,3 +6,4 @@ backend/storage/
 *.sqlite
 *.sqlite3
 .github/
+.vscode/
