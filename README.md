@@ -10,11 +10,12 @@ Aplicação acadêmica baseada em blockchain para registrar e gerenciar históri
 
 - Projeto Hardhat 2 em `chain/`, CommonJS, Solidity `0.8.20`, rede local com chainId `31337`.
 - Contratos presentes: `HealthRegistry`, `MedicalRecords`, `AccessGrants` e `AuditLog`.
-- `HealthRegistry` tem uma implementação inicial de cadastro, consulta, validação e suspensão.
-- `MedicalRecords` e `AccessGrants` têm assinaturas/interfaces previstas, mas não têm lógica implementada.
+- `HealthRegistry` implementa cadastro, consulta, validação e suspensão de identidades por perfil.
+- `MedicalRecords` implementa registros com hash, autoria, data, rastreabilidade e correções.
+- `AccessGrants` ainda é um esqueleto sem lógica implementada.
 - `AuditLog` é apenas um esqueleto: a configuração de escritores ainda não está integrada ao deploy.
 - O script `chain/scripts/deploy.js` implanta os quatro contratos e exporta artefatos e `addresses.json` para `frontend/src/contracts/` e `backend/src/chain/`.
-- Ainda não há testes de contrato.
+- A suíte da chain testa o fluxo de identidades e registros médicos básicos.
 
 Esses contratos são apenas para desenvolvimento local. Não use os esqueletos como sistema médico ou em uma rede pública.
 
