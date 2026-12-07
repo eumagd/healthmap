@@ -15,7 +15,14 @@ const roleMap = {
   lab: 3,
 }
 
-export function createApp({ db = openDatabase(), chainProvider, registry: registryOverride } = {}) {
+export function createApp({
+  db = openDatabase(),
+  chainProvider,
+  registry: registryOverride,
+  now = () => Date.now(),
+  nonceTtlSeconds = 600,
+  sessionTtlMs = 8 * 60 * 60 * 1000,
+} = {}) {
   const app = express()
   const sessions = new Map()
   app.use(express.json({ limit: '100kb' }))
@@ -60,7 +67,7 @@ export function createApp({ db = openDatabase(), chainProvider, registry: regist
     const authorization = req.headers.authorization || ''
     if (!authorization.startsWith('Bearer ')) return null
     const session = sessions.get(authorization.slice(7))
-    if (!session || session.expiresAt <= Date.now()) {
+    if (!session || session.expiresAt <= now()) {
       if (session) sessions.delete(authorization.slice(7))
       return null
     }
@@ -95,9 +102,12 @@ export function createApp({ db = openDatabase(), chainProvider, registry: regist
     }
 
     const nonce = crypto.randomBytes(32).toString('hex')
-    const expiresAt = Math.floor(Date.now() / 1000) + 600
+    const expiresAt = Math.floor(now() / 1000) + nonceTtlSeconds
     const message =
       `HealthMap login\nEndereco: ${address}\nNonce: ${nonce}\nExpira em: ${expiresAt}`
+
+    db.prepare('DELETE FROM nonces WHERE expires_at <= ? OR used_at IS NOT NULL')
+      .run(Math.floor(now() / 1000))
 
     db.prepare(`
       INSERT INTO nonces (nonce, address, message, expires_at)
@@ -136,7 +146,7 @@ export function createApp({ db = openDatabase(), chainProvider, registry: regist
       !nonceRow ||
       nonceRow.address !== address ||
       nonceRow.used_at !== null ||
-      nonceRow.expires_at <= Math.floor(Date.now() / 1000)
+      nonceRow.expires_at <= Math.floor(now() / 1000)
     ) {
       res.status(401).json({ error: 'Nonce inválido, expirado ou já utilizado.' })
       return
@@ -173,13 +183,13 @@ export function createApp({ db = openDatabase(), chainProvider, registry: regist
       }
 
       db.prepare('UPDATE nonces SET used_at = ? WHERE nonce = ?')
-        .run(Math.floor(Date.now() / 1000), nonce)
+        .run(Math.floor(now() / 1000), nonce)
 
       const token = crypto.randomBytes(32).toString('hex')
       sessions.set(token, {
         address,
         role: requestedRole,
-        expiresAt: Date.now() + 8 * 60 * 60 * 1000,
+        expiresAt: now() + sessionTtlMs,
       })
 
       res.json({ token, address, role: requestedRole, name: user.name })
@@ -381,6 +391,11 @@ export function createApp({ db = openDatabase(), chainProvider, registry: regist
   })
 
   app.get('/api/users/:address', requireSession, (req, res) => {
+    if (req.auth.role !== 'patient') {
+      res.status(403).json({ error: 'Este recurso exige perfil de paciente.' })
+      return
+    }
+
     let address
     try {
       address = getAddress(req.params.address).toLowerCase()

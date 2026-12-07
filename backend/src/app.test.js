@@ -342,3 +342,133 @@ test('rejeita assinatura de outra carteira e perfil incompativel', async () => {
     db.close()
   }
 })
+
+test('rejeita nonce expirada e elimina nonce usada', async () => {
+  const db = openMemoryDatabase()
+  const wallet = Wallet.createRandom()
+  const address = wallet.address.toLowerCase()
+  let currentTime = Date.now()
+
+  db.prepare(`
+    INSERT INTO users (address, role, name, email, cpf)
+    VALUES (?, 'patient', 'Paciente', 'paciente@example.com', ?)
+  `).run(address, '52998224725')
+
+  const app = createApp({
+    db,
+    now: () => currentTime,
+    nonceTtlSeconds: 60,
+    registry: {
+      getIdentity: async () => ({
+        registeredAt: 100n,
+        status: 2n,
+        role: 1n,
+      }),
+    },
+  })
+  const server = app.listen(0)
+  await new Promise((resolve) => server.once('listening', resolve))
+  const port = server.address().port
+
+  try {
+    const nonceResponse = await fetch(`http://127.0.0.1:${port}/api/auth/nonce`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address }),
+    })
+    const nonceData = await nonceResponse.json()
+
+    db.prepare('UPDATE nonces SET expires_at = ? WHERE nonce = ?')
+      .run(Math.floor(currentTime / 1000) - 1, nonceData.nonce)
+
+    const signature = await wallet.signMessage(nonceData.message)
+    const expiredResponse = await fetch(`http://127.0.0.1:${port}/api/auth/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        address,
+        nonce: nonceData.nonce,
+        signature,
+        role: 'patient',
+      }),
+    })
+    assert.equal(expiredResponse.status, 401)
+
+    const cleanupResponse = await fetch(`http://127.0.0.1:${port}/api/auth/nonce`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address }),
+    })
+    assert.equal(cleanupResponse.status, 200)
+
+    const expiredCount = db.prepare(`
+      SELECT COUNT(*) AS count
+      FROM nonces
+      WHERE nonce = ? OR expires_at <= ?
+    `).get(nonceData.nonce, Math.floor(currentTime / 1000))
+    assert.equal(expiredCount.count, 0)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+    db.close()
+  }
+})
+
+test('rejeita acesso protegido depois da expiracao da sessao', async () => {
+  const db = openMemoryDatabase()
+  const wallet = Wallet.createRandom()
+  const address = wallet.address.toLowerCase()
+  let currentTime = Date.now()
+
+  db.prepare(`
+    INSERT INTO users (address, role, name, email, cpf)
+    VALUES (?, 'patient', 'Paciente', 'paciente@example.com', ?)
+  `).run(address, '52998224725')
+
+  const app = createApp({
+    db,
+    now: () => currentTime,
+    sessionTtlMs: 1000,
+    registry: {
+      getIdentity: async () => ({
+        registeredAt: 100n,
+        status: 2n,
+        role: 1n,
+      }),
+    },
+  })
+  const server = app.listen(0)
+  await new Promise((resolve) => server.once('listening', resolve))
+  const port = server.address().port
+
+  try {
+    const nonceResponse = await fetch(`http://127.0.0.1:${port}/api/auth/nonce`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address }),
+    })
+    const nonceData = await nonceResponse.json()
+    const signature = await wallet.signMessage(nonceData.message)
+
+    const verifyResponse = await fetch(`http://127.0.0.1:${port}/api/auth/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        address,
+        nonce: nonceData.nonce,
+        signature,
+        role: 'patient',
+      }),
+    })
+    const session = await verifyResponse.json()
+
+    currentTime += 1001
+
+    const meResponse = await fetch(`http://127.0.0.1:${port}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${session.token}` },
+    })
+    assert.equal(meResponse.status, 401)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+    db.close()
+  }
+})

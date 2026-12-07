@@ -44,6 +44,7 @@ O login usa nonce e assinatura EIP-191:
 4. `POST /api/auth/logout` encerra a sessão autenticada.
 
 Uma nonce expira em 10 minutos e não pode ser reutilizada. A sessão expira em 8 horas.
+Nonces expiradas ou já utilizadas são removidas quando uma nova autenticação é iniciada.
 
 ### Interface de autenticação
 
