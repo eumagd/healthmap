@@ -12,7 +12,8 @@ Aplicação acadêmica baseada em blockchain para registrar e gerenciar históri
 - Contratos presentes: `HealthRegistry`, `MedicalRecords`, `AccessGrants` e `AuditLog`.
 - `HealthRegistry` implementa cadastro, consulta, validação e suspensão de identidades por perfil.
 - `MedicalRecords` implementa registros com hash, autoria, data, rastreabilidade e correções.
-- `AccessGrants` ainda é um esqueleto sem lógica implementada.
+- `AccessGrants` implementa concessões por categoria e permissão, com escopo opcional por registro, expiração e revogação pelo paciente.
+- Cada concessão recebe um `grantId` único usado como referência de autorização. Por ser dado on-chain público, ele não é um segredo nem substitui um token bearer criptográfico.
 - `AuditLog` é apenas um esqueleto: a configuração de escritores ainda não está integrada ao deploy.
 - O script `chain/scripts/deploy.js` implanta os quatro contratos e exporta artefatos e `addresses.json` para `frontend/src/contracts/` e `backend/src/chain/`.
 - A suíte da chain testa o fluxo de identidades e registros médicos básicos.
