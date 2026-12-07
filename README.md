@@ -21,7 +21,18 @@ Esses contratos são apenas para desenvolvimento local. Não use os esqueletos c
 
 ### Backend
 
-O diretório `backend/src/chain/` contém os artefatos exportados pela chain. Ainda não há servidor Express, rotas, serviços, banco SQLite, autenticação ou armazenamento de documentos. Portanto, **não há comando para iniciar uma API neste momento**.
+A API mínima de cadastro está em `backend/src/`. Ela usa Express, SQLite e ethers para validar a identidade registrada no `HealthRegistry`.
+
+Inicie a API em outro terminal:
+
+```powershell
+npm --prefix backend install
+npm run backend:start
+```
+
+A API ficará disponível em `http://localhost:3001`. O cadastro usa `POST /api/users` e a consulta usa `GET /api/users/:address`.
+
+O arquivo SQLite é criado em `backend/src/db/healthmap.sqlite`. Ele está ignorado pelo Git.
 
 ### Frontend
 

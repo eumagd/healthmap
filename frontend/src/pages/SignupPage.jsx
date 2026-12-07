@@ -1,4 +1,7 @@
 import { useState } from 'react'
+import { BrowserProvider, Contract, keccak256, toUtf8Bytes } from 'ethers'
+import HealthRegistryArtifact from '../contracts/HealthRegistry.json'
+import contractAddresses from '../contracts/addresses.json'
 import { Link } from 'react-router-dom'
 import AuthLayout from '../components/AuthLayout.jsx'
 import './SignupPage.css'
@@ -30,13 +33,72 @@ const profiles = [
 function SignupPage() {
   const [selectedProfile, setSelectedProfile] = useState('doctor')
   const [message, setMessage] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const profile = profiles.find(({ id }) => id === selectedProfile)
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
-    setMessage(
-      'A validação dos dados e a criação da conta serão concluídas em uma próxima etapa.',
-    )
+    setMessage('')
+    setIsSubmitting(true)
+
+    if (!window.ethereum) {
+      setMessage('Instale ou habilite uma carteira Ethereum para continuar.')
+      setIsSubmitting(false)
+      return
+    }
+
+    try {
+      const form = new FormData(event.currentTarget)
+      const provider = new BrowserProvider(window.ethereum)
+      await provider.send('eth_requestAccounts', [])
+      const signer = await provider.getSigner()
+      const address = await signer.getAddress()
+
+      const roleMap = {
+        patient: 1,
+        doctor: 2,
+        laboratory: 3,
+      }
+      const role = roleMap[selectedProfile]
+      const publicKey = keccak256(toUtf8Bytes(address.toLowerCase()))
+      const registry = new Contract(
+        contractAddresses.HealthRegistry,
+        HealthRegistryArtifact.abi,
+        signer,
+      )
+
+      const tx = await registry.register(role, publicKey)
+      await tx.wait()
+
+      const response = await fetch('http://localhost:3001/api/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          address,
+          role: selectedProfile === 'laboratory' ? 'lab' : selectedProfile,
+          name: form.get('name'),
+          email: form.get('email'),
+          document: form.get('document'),
+          crm: form.get('crm') || undefined,
+          specialty: form.get('specialty') || undefined,
+        }),
+      })
+
+      const result = await response.json()
+      if (!response.ok) {
+        throw new Error(result.error || 'Não foi possível concluir o cadastro.')
+      }
+
+      setMessage(
+        selectedProfile === 'patient'
+          ? 'Cadastro concluído e identidade registrada na blockchain.'
+          : 'Cadastro concluído. A identidade profissional aguarda validação.',
+      )
+    } catch (error) {
+      setMessage(error.shortMessage || error.message || 'Não foi possível concluir o cadastro.')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -169,8 +231,8 @@ function SignupPage() {
             : 'A validação dos dados e a identidade digital serão realizadas nas próximas etapas.'}
         </p>
 
-        <button className="signup-submit" type="submit">
-          Continuar
+        <button className="signup-submit" type="submit" disabled={isSubmitting}>
+          {isSubmitting ? 'Registrando identidade...' : 'Continuar'}
         </button>
 
         {message && (
