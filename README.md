@@ -30,7 +30,7 @@ npm --prefix backend install
 npm run backend:start
 ```
 
-A API ficará disponível em `http://localhost:3001`. O cadastro usa `POST /api/users` e a consulta usa `GET /api/users/:address`.
+A API ficará disponível em `http://localhost:3001`. O cadastro valida os dados em `POST /api/users/validate`, registra o usuário em `POST /api/users` e consulta por `GET /api/users/:address`.
 
 O arquivo SQLite é criado em `backend/src/db/healthmap.sqlite`. Ele está ignorado pelo Git.
 

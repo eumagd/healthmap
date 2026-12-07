@@ -208,12 +208,12 @@ export function createApp({ db = openDatabase(), chainProvider, registry: regist
     res.status(204).send()
   })
 
-  app.post('/api/users', async (req, res) => {
+  function parseUserPayload(req, res) {
     const { address, role, name, email, document, crm, specialty } = req.body
 
     if (!registry) {
       res.status(503).json({ error: 'A blockchain local não está configurada.' })
-      return
+      return null
     }
 
     let normalizedAddress
@@ -221,21 +221,20 @@ export function createApp({ db = openDatabase(), chainProvider, registry: regist
       normalizedAddress = getAddress(address).toLowerCase()
     } catch {
       res.status(400).json({ error: 'Endereço de carteira inválido.' })
-      return
+      return null
     }
 
     if (!roleMap[role]) {
       res.status(400).json({ error: 'Perfil inválido.' })
-      return
+      return null
     }
-
     if (!String(name || '').trim()) {
       res.status(400).json({ error: 'Nome obrigatório.' })
-      return
+      return null
     }
     if (!isValidEmail(email)) {
       res.status(400).json({ error: 'E-mail inválido.' })
-      return
+      return null
     }
 
     const digits = normalizeDigits(document)
@@ -244,29 +243,106 @@ export function createApp({ db = openDatabase(), chainProvider, registry: regist
     if (role === 'lab') {
       if (!isValidCnpj(digits)) {
         res.status(400).json({ error: 'CNPJ inválido.' })
-        return
+        return null
       }
       cnpj = digits
     } else {
       if (!isValidCpf(digits)) {
         res.status(400).json({ error: 'CPF inválido.' })
-        return
+        return null
       }
       cpf = digits
     }
 
     if (role === 'doctor' && (!String(crm || '').trim() || !String(specialty || '').trim())) {
       res.status(400).json({ error: 'CRM e especialidade são obrigatórios para médicos.' })
+      return null
+    }
+
+    return {
+      address: normalizedAddress,
+      role,
+      name: String(name).trim(),
+      email: String(email).trim(),
+      cpf,
+      cnpj,
+      crm: role === 'doctor' ? String(crm).trim() : null,
+      specialty: role === 'doctor' ? String(specialty).trim() : null,
+    }
+  }
+
+  app.post('/api/users/validate', async (req, res) => {
+    const payload = parseUserPayload(req, res)
+    if (!payload) return
+
+    const existingUser = db.prepare(`
+      SELECT address, role
+      FROM users
+      WHERE address = ? OR cpf = ? OR cnpj = ?
+    `).get(payload.address, payload.cpf, payload.cnpj)
+
+    if (existingUser) {
+      res.status(409).json({
+        error: existingUser.address === payload.address
+          ? 'Esta carteira já possui um cadastro.'
+          : 'CPF ou CNPJ já cadastrado.',
+      })
       return
     }
 
     try {
-      const identity = await registry.getIdentity(normalizedAddress)
+      const identity = await registry.getIdentity(payload.address)
+      if (identity.registeredAt !== 0n) {
+        if (identity.status === 3n) {
+          res.status(403).json({ error: 'A identidade desta carteira está suspensa.' })
+          return
+        }
+        if (identity.role !== BigInt(roleMap[payload.role])) {
+          res.status(409).json({ error: 'O perfil da carteira não corresponde ao cadastro.' })
+          return
+        }
+      }
+
+      res.json({
+        valid: true,
+        identityExists: identity.registeredAt !== 0n,
+        address: payload.address,
+        role: payload.role,
+      })
+    } catch {
+      res.status(502).json({ error: 'Não foi possível consultar a identidade na blockchain.' })
+    }
+  })
+
+  app.post('/api/users', async (req, res) => {
+    const payload = parseUserPayload(req, res)
+    if (!payload) return
+
+    const existingUser = db.prepare(`
+      SELECT address, role
+      FROM users
+      WHERE address = ? OR cpf = ? OR cnpj = ?
+    `).get(payload.address, payload.cpf, payload.cnpj)
+    if (existingUser) {
+      res.status(409).json({
+        error: existingUser.address === payload.address
+          ? 'Esta carteira já possui um cadastro.'
+          : 'CPF ou CNPJ já cadastrado.',
+      })
+      return
+    }
+
+    try {
+      const identity = await registry.getIdentity(payload.address)
       if (identity.registeredAt === 0n) {
         res.status(400).json({ error: 'A identidade ainda não foi criada na blockchain.' })
         return
       }
-      if (identity.role !== BigInt(roleMap[role])) {
+      if (identity.status === 3n) {
+        res.status(403).json({ error: 'A identidade desta carteira está suspensa.' })
+        return
+      }
+      if (identity.role !== BigInt(roleMap[payload.role])) {
         res.status(409).json({ error: 'O perfil da carteira não corresponde ao cadastro.' })
         return
       }
@@ -278,14 +354,14 @@ export function createApp({ db = openDatabase(), chainProvider, registry: regist
       `)
 
       insert.run(
-        normalizedAddress,
-        role,
-        String(name).trim(),
-        String(email).trim(),
-        cpf,
-        cnpj,
-        role === 'doctor' ? String(crm).trim() : null,
-        role === 'doctor' ? String(specialty).trim() : null,
+        payload.address,
+        payload.role,
+        payload.name,
+        payload.email,
+        payload.cpf,
+        payload.cnpj,
+        payload.crm,
+        payload.specialty,
       )
     } catch (error) {
       if (error?.code === 'SQLITE_CONSTRAINT_UNIQUE' || error?.code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {
@@ -297,10 +373,10 @@ export function createApp({ db = openDatabase(), chainProvider, registry: regist
     }
 
     res.status(201).json({
-      address: normalizedAddress,
-      role,
-      name: String(name).trim(),
-      email: String(email).trim(),
+      address: payload.address,
+      role: payload.role,
+      name: payload.name,
+      email: payload.email,
     })
   })
 

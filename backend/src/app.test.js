@@ -164,6 +164,121 @@ test('nonce autentica assinatura e cria sessao de perfil', async () => {
   }
 })
 
+test('validacao do cadastro rejeita carteira duplicada e perfil incompativel', async () => {
+  const db = openMemoryDatabase()
+  const address = '0x2222222222222222222222222222222222222222'
+
+  db.prepare(`
+    INSERT INTO users (address, role, name, email, cpf)
+    VALUES (?, 'patient', 'Paciente Existente', 'existente@example.com', ?)
+  `).run(address, '52998224725')
+
+  const app = createApp({
+    db,
+    registry: {
+      getIdentity: async () => ({
+        registeredAt: 100n,
+        status: 2n,
+        role: 1n,
+      }),
+    },
+  })
+  const server = app.listen(0)
+  await new Promise((resolve) => server.once('listening', resolve))
+  const port = server.address().port
+
+  try {
+    const duplicateResponse = await fetch(`http://127.0.0.1:${port}/api/users/validate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        address,
+        role: 'patient',
+        name: 'Paciente Novo',
+        email: 'novo@example.com',
+        document: '529.982.247-25',
+      }),
+    })
+    assert.equal(duplicateResponse.status, 409)
+
+    db.prepare('DELETE FROM users WHERE address = ?').run(address)
+
+    const mismatchApp = createApp({
+      db,
+      registry: {
+        getIdentity: async () => ({
+          registeredAt: 100n,
+          status: 2n,
+          role: 1n,
+        }),
+      },
+    })
+    const mismatchServer = mismatchApp.listen(0)
+    await new Promise((resolve) => mismatchServer.once('listening', resolve))
+    const mismatchPort = mismatchServer.address().port
+
+    try {
+      const mismatchResponse = await fetch(
+        `http://127.0.0.1:${mismatchPort}/api/users/validate`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            address,
+            role: 'doctor',
+            name: 'Medico',
+            email: 'medico@example.com',
+            document: '529.982.247-25',
+            crm: '12345-AL',
+            specialty: 'Cardiologia',
+          }),
+        },
+      )
+      assert.equal(mismatchResponse.status, 409)
+    } finally {
+      await new Promise((resolve) => mismatchServer.close(resolve))
+    }
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+    db.close()
+  }
+})
+
+test('validacao rejeita identidade suspensa', async () => {
+  const db = openMemoryDatabase()
+  const app = createApp({
+    db,
+    registry: {
+      getIdentity: async () => ({
+        registeredAt: 100n,
+        status: 3n,
+        role: 1n,
+      }),
+    },
+  })
+  const server = app.listen(0)
+  await new Promise((resolve) => server.once('listening', resolve))
+  const port = server.address().port
+
+  try {
+    const response = await fetch(`http://127.0.0.1:${port}/api/users/validate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        address: '0x3333333333333333333333333333333333333333',
+        role: 'patient',
+        name: 'Paciente Suspenso',
+        email: 'suspenso@example.com',
+        document: '529.982.247-25',
+      }),
+    })
+    assert.equal(response.status, 403)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+    db.close()
+  }
+})
+
 test('rejeita assinatura de outra carteira e perfil incompativel', async () => {
   const db = openMemoryDatabase()
   const wallet = Wallet.createRandom()

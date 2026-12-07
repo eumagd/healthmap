@@ -67,8 +67,28 @@ function SignupPage() {
         signer,
       )
 
+      const cadastroPayload = {
+        address,
+        role: selectedProfile === 'laboratory' ? 'lab' : selectedProfile,
+        name: form.get('name'),
+        email: form.get('email'),
+        document: form.get('document'),
+        crm: form.get('crm') || undefined,
+        specialty: form.get('specialty') || undefined,
+      }
+
+      const validationResponse = await fetch('http://localhost:3001/api/users/validate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cadastroPayload),
+      })
+      const validationResult = await validationResponse.json()
+      if (!validationResponse.ok) {
+        throw new Error(validationResult.error || 'Os dados do cadastro são inválidos.')
+      }
+
       const hasIdentity = await registry.hasIdentity(address)
-      if (!hasIdentity) {
+      if (!validationResult.identityExists && !hasIdentity) {
         const tx = await registry.register(role, publicKey)
         await tx.wait()
       }
@@ -76,15 +96,7 @@ function SignupPage() {
       const response = await fetch('http://localhost:3001/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          address,
-          role: selectedProfile === 'laboratory' ? 'lab' : selectedProfile,
-          name: form.get('name'),
-          email: form.get('email'),
-          document: form.get('document'),
-          crm: form.get('crm') || undefined,
-          specialty: form.get('specialty') || undefined,
-        }),
+        body: JSON.stringify(cadastroPayload),
       })
 
       const result = await response.json()
