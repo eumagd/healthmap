@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { NavLink } from 'react-router-dom'
+import AuthenticatedUser from './AuthenticatedUser.jsx'
 import './LaboratoryLayout.css'
 
 const navigation = [
@@ -129,15 +130,10 @@ function LaboratoryLayout({
           })}
         </nav>
 
-        <div className="lab-user">
-          <span aria-hidden="true" className="lab-avatar">
-            LA
-          </span>
-          <span>
-            Laboratório A
-            <small>CNPJ 12.345.678/0001-90</small>
-          </span>
-        </div>
+        <AuthenticatedUser
+          avatarClassName="lab-avatar"
+          className="lab-user"
+        />
       </aside>
 
       <div className="lab-main">
@@ -166,9 +162,6 @@ function LaboratoryLayout({
             >
               <Icon name="bell" />
             </button>
-            <span aria-hidden="true" className="lab-avatar">
-              LA
-            </span>
           </div>
         </header>
 
