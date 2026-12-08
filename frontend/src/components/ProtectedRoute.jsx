@@ -49,7 +49,11 @@ export default function ProtectedRoute({ allowedRole, children }) {
         }
 
         updateStoredSession(profile)
-        setResult({ status: 'authenticated', role: profile.role })
+        setResult({
+          status: 'authenticated',
+          role: profile.role,
+          identityStatus: profile.identityStatus,
+        })
       })
       .catch((error) => {
         if (error.name !== 'AbortError') {
@@ -86,6 +90,18 @@ export default function ProtectedRoute({ allowedRole, children }) {
 
   if (result.status === 'unauthenticated') {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />
+  }
+
+  if (result.identityStatus === 'pending') {
+    return (
+      <main className="session-validation" aria-live="polite">
+        <h1>Cadastro aguardando validação</h1>
+        <p>
+          Sua identidade profissional foi registrada. Você poderá acessar o
+          HealthMap depois que o administrador validar seu cadastro.
+        </p>
+      </main>
+    )
   }
 
   if (result.role !== allowedRole) {

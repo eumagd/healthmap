@@ -25,11 +25,15 @@ export function createApp({
 } = {}) {
   const app = express()
   const sessions = new Map()
+  const frontendOrigin = process.env.FRONTEND_ORIGIN || 'http://localhost:5173'
   app.use(express.json({ limit: '100kb' }))
   app.use((req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', '*')
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
-    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS')
+    res.vary('Origin')
+    if (req.get('Origin') === frontendOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', frontendOrigin)
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS')
+    }
     if (req.method === 'OPTIONS') {
       res.sendStatus(204)
       return
@@ -162,8 +166,9 @@ export function createApp({
       const identity = await registry.getIdentity(address)
       if (
         identity.registeredAt === 0n ||
-        identity.status !== 2n ||
-        identity.role !== BigInt(roleMap[requestedRole])
+        identity.role !== BigInt(roleMap[requestedRole]) ||
+        ![1n, 2n].includes(identity.status) ||
+        (identity.status === 1n && requestedRole === 'patient')
       ) {
         res.status(403).json({
           error: 'Identidade não validada ou perfil incompatível com a carteira.',
@@ -171,6 +176,7 @@ export function createApp({
         return
       }
 
+      const identityStatus = identity.status === 1n ? 'pending' : 'validated'
       const user = db.prepare(`
         SELECT address, role, name, email, crm, specialty, cnpj
         FROM users
@@ -197,6 +203,7 @@ export function createApp({
         token,
         address,
         role: requestedRole,
+        identityStatus,
         name: user.name,
         crm: user.crm,
         specialty: user.specialty,
@@ -218,13 +225,15 @@ export function createApp({
       const identity = await registry.getIdentity(req.auth.address)
       if (
         identity.registeredAt === 0n ||
-        identity.status !== 2n ||
-        identity.role !== BigInt(roleMap[req.auth.role])
+        identity.role !== BigInt(roleMap[req.auth.role]) ||
+        ![1n, 2n].includes(identity.status) ||
+        (identity.status === 1n && req.auth.role === 'patient')
       ) {
         res.status(403).json({ error: 'A identidade não está mais autorizada.' })
         return
       }
 
+      const identityStatus = identity.status === 1n ? 'pending' : 'validated'
       const user = db.prepare(`
         SELECT address, role, name, email, crm, specialty, cnpj
         FROM users
@@ -238,6 +247,7 @@ export function createApp({
       }
       res.json({
         ...user,
+        identityStatus,
         expiresAt: req.auth.expiresAt,
       })
     } catch {

@@ -15,6 +15,41 @@ function openMemoryDatabase() {
   return db
 }
 
+test('CORS permite a origem configurada e nega outras origens', async () => {
+  const previousOrigin = process.env.FRONTEND_ORIGIN
+  const frontendOrigin = 'https://frontend.healthmap.test'
+  process.env.FRONTEND_ORIGIN = frontendOrigin
+
+  const db = openMemoryDatabase()
+  const app = createApp({ db })
+  const server = app.listen(0)
+  await new Promise((resolve) => server.once('listening', resolve))
+  const port = server.address().port
+
+  try {
+    const allowedResponse = await fetch(`http://127.0.0.1:${port}/api/health`, {
+      headers: { Origin: frontendOrigin },
+    })
+    assert.equal(
+      allowedResponse.headers.get('access-control-allow-origin'),
+      frontendOrigin,
+    )
+
+    const deniedResponse = await fetch(`http://127.0.0.1:${port}/api/health`, {
+      headers: { Origin: 'https://untrusted.healthmap.test' },
+    })
+    assert.equal(deniedResponse.headers.get('access-control-allow-origin'), null)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+    db.close()
+    if (previousOrigin === undefined) {
+      delete process.env.FRONTEND_ORIGIN
+    } else {
+      process.env.FRONTEND_ORIGIN = previousOrigin
+    }
+  }
+})
+
 test('valida documentos brasileiros reais', () => {
   assert.equal(isValidCpf('529.982.247-25'), true)
   assert.equal(isValidCpf('111.111.111-11'), false)
@@ -183,6 +218,65 @@ test('nonce autentica assinatura e cria sessao de perfil', async () => {
       headers: { Authorization: `Bearer ${session.token}` },
     })
     assert.equal(loggedOutResponse.status, 401)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+    db.close()
+  }
+})
+
+test('permite que medico pendente autentique e informa seu status no perfil', async () => {
+  const db = openMemoryDatabase()
+  const wallet = Wallet.createRandom()
+  const address = wallet.address.toLowerCase()
+
+  db.prepare(`
+    INSERT INTO users (address, role, name, email, cpf, crm, specialty)
+    VALUES (?, 'doctor', 'Médica Pendente', 'medica@example.com', ?, '12345-AL', 'Cardiologia')
+  `).run(address, '52998224725')
+
+  const app = createApp({
+    db,
+    registry: {
+      getIdentity: async () => ({
+        registeredAt: 100n,
+        status: 1n,
+        role: 2n,
+      }),
+    },
+  })
+  const server = app.listen(0)
+  await new Promise((resolve) => server.once('listening', resolve))
+  const port = server.address().port
+
+  try {
+    const nonceResponse = await fetch(`http://127.0.0.1:${port}/api/auth/nonce`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address }),
+    })
+    const nonceData = await nonceResponse.json()
+    const signature = await wallet.signMessage(nonceData.message)
+
+    const verifyResponse = await fetch(`http://127.0.0.1:${port}/api/auth/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        address,
+        nonce: nonceData.nonce,
+        signature,
+        role: 'doctor',
+      }),
+    })
+    assert.equal(verifyResponse.status, 200)
+    const session = await verifyResponse.json()
+    assert.equal(session.identityStatus, 'pending')
+
+    const meResponse = await fetch(`http://127.0.0.1:${port}/api/auth/me`, {
+      headers: { Authorization: `Bearer ${session.token}` },
+    })
+    assert.equal(meResponse.status, 200)
+    const profile = await meResponse.json()
+    assert.equal(profile.identityStatus, 'pending')
   } finally {
     await new Promise((resolve) => server.close(resolve))
     db.close()

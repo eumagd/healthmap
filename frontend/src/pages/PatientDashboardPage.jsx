@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import PatientLayout from '../components/PatientLayout.jsx'
+import { getStoredSession } from '../services/auth.js'
 import patientAuthorizations from '../data/patientAuthorizations.js'
 import matchesSearch from '../utils/matchesSearch.js'
 import './PatientDashboardPage.css'
@@ -67,6 +68,7 @@ const metrics = [
 
 function PatientDashboardPage() {
   const navigate = useNavigate()
+  const patientName = getStoredSession()?.name || 'paciente'
   const [searchValue, setSearchValue] = useState('')
   const [notice, setNotice] = useState('')
 
@@ -103,7 +105,7 @@ function PatientDashboardPage() {
     >
       <div className="patient-page-heading">
         <div>
-          <h1>Olá, João</h1>
+          <h1>Olá, {patientName}</h1>
           <p>Resumo do seu histórico e dos acessos concedidos.</p>
         </div>
         <button
