@@ -11,8 +11,9 @@ Aplicação acadêmica baseada em blockchain para registrar e gerenciar históri
 - Projeto Hardhat 2 em `chain/`, CommonJS, Solidity `0.8.20`, rede local com chainId `31337`.
 - Contratos presentes: `HealthRegistry`, `MedicalRecords`, `AccessGrants` e `AuditLog`.
 - `HealthRegistry` implementa cadastro, consulta, validação e suspensão de identidades por perfil.
-- `MedicalRecords` implementa registros com hash, autoria, data, rastreabilidade e correções.
+- `MedicalRecords` implementa registros com hash, autoria, data, rastreabilidade e correções. Laboratórios só registram exames; médicos precisam de uma concessão ativa com permissão `WRITE` para inserir ou corrigir diagnósticos e prescrições.
 - `AccessGrants` implementa concessões por categoria e permissão, com escopo opcional por registro, expiração e revogação pelo paciente.
+- O deploy conecta `MedicalRecords` ao contrato `AccessGrants`; essa configuração só pode ser feita pelo owner do `HealthRegistry` e uma única vez.
 - Cada concessão recebe um `grantId` único usado como referência de autorização. Por ser dado on-chain público, ele não é um segredo nem substitui um token bearer criptográfico.
 - `AuditLog` é apenas um esqueleto: a configuração de escritores ainda não está integrada ao deploy.
 - O script `chain/scripts/deploy.js` implanta os quatro contratos e exporta artefatos e `addresses.json` para `frontend/src/contracts/` e `backend/src/chain/`.
@@ -165,7 +166,7 @@ Execute os comandos da tabela na raiz do repositório:
 
 ## Próximos passos previstos
 
-1. Implementar o contrato de autorizações e o fluxo de concessão/revogação.
+1. Integrar os contratos de registros e concessões à API e às telas de compartilhamento, autorização e histórico.
 2. Integrar auditoria dos registros e acessos.
 3. Implementar armazenamento criptografado de documentos e conectá-lo às telas.
 

@@ -1,5 +1,6 @@
 const { expect } = require("chai");
 const { ethers } = require("hardhat");
+const { time } = require("@nomicfoundation/hardhat-network-helpers");
 
 describe("MedicalRecords", function () {
   const RegistryRole = {
@@ -27,6 +28,14 @@ describe("MedicalRecords", function () {
     const records = await Records.deploy(await registry.getAddress());
     await records.waitForDeployment();
 
+    const Grants = await ethers.getContractFactory("AccessGrants");
+    const grants = await Grants.deploy(
+      await registry.getAddress(),
+      await records.getAddress(),
+    );
+    await grants.waitForDeployment();
+    await records.setAccessGrants(await grants.getAddress());
+
     const patientKey = ethers.zeroPadValue("0x10", 32);
     const doctorKey = ethers.zeroPadValue("0x20", 32);
     const labKey = ethers.zeroPadValue("0x30", 32);
@@ -37,10 +46,19 @@ describe("MedicalRecords", function () {
     await registry.connect(otherDoctor).register(RegistryRole.Doctor, doctorKey);
     await registry.connect(owner).validate(doctor.address);
     await registry.connect(owner).validate(lab.address);
+    await registry.connect(owner).validate(otherDoctor.address);
+    await grants.connect(patient).grantAccess(
+      doctor.address,
+      (1 << Category.Diagnosis) | (1 << Category.Prescription),
+      2,
+      BigInt((await time.latest()) + 3600),
+      [],
+    );
 
     return {
       registry,
       records,
+      grants,
       owner,
       patient,
       doctor,
@@ -80,6 +98,18 @@ describe("MedicalRecords", function () {
     expect(record.superseded).to.equal(false);
 
     expect(await records.getPatientRecordIds(patient.address)).to.deep.equal([1n]);
+  });
+
+  it("restringe a configuracao de AccessGrants ao owner e permite configura-la uma vez", async function () {
+    const { records, grants, otherDoctor } = await deployContracts();
+
+    await expect(
+      records.connect(otherDoctor).setAccessGrants(await grants.getAddress()),
+    ).to.be.revertedWithCustomError(records, "UnauthorizedConfiguration");
+
+    await expect(
+      records.setAccessGrants(await grants.getAddress()),
+    ).to.be.revertedWithCustomError(records, "InvalidAccessGrants");
   });
 
   it("permite medico registrar diagnostico e laboratorio registrar exame", async function () {
@@ -140,6 +170,49 @@ describe("MedicalRecords", function () {
         "",
       ),
     ).to.be.revertedWithCustomError(records, "InvalidStorageRef");
+  });
+
+  it("exige grant WRITE ativo para medico e restringe categorias por perfil", async function () {
+    const { records, patient, doctor, lab, otherDoctor, grants } =
+      await deployContracts();
+    const hash = ethers.keccak256(ethers.toUtf8Bytes("registro"));
+
+    await expect(
+      records.connect(otherDoctor).addRecord(
+        patient.address,
+        Category.Diagnosis,
+        hash,
+        "ipfs://sem-permissao",
+      ),
+    ).to.be.revertedWithCustomError(records, "AccessDenied");
+
+    await expect(
+      records.connect(doctor).addRecord(
+        patient.address,
+        Category.Exam,
+        hash,
+        "ipfs://exame-medico",
+      ),
+    ).to.be.revertedWithCustomError(records, "InvalidCategory");
+
+    await expect(
+      records.connect(lab).addRecord(
+        patient.address,
+        Category.Diagnosis,
+        hash,
+        "ipfs://diagnostico-lab",
+      ),
+    ).to.be.revertedWithCustomError(records, "InvalidCategory");
+
+    await grants.connect(patient).revokeAccess(1);
+    await expect(
+      records.connect(doctor).addRecord(
+        patient.address,
+        Category.Diagnosis,
+        hash,
+        "ipfs://grant-revogado",
+      ),
+    ).to.be.revertedWithCustomError(records, "AccessDenied");
   });
 
   it("cria correcao rastreavel e marca o registro original como substituido", async function () {
@@ -213,5 +286,26 @@ describe("MedicalRecords", function () {
         "ipfs://inexistente",
       ),
     ).to.be.revertedWithCustomError(records, "RecordNotFound");
+  });
+
+  it("exige grant WRITE ativo para corrigir registro medico", async function () {
+    const { records, grants, patient, doctor } = await deployContracts();
+    const hash = ethers.keccak256(ethers.toUtf8Bytes("registro"));
+
+    await records.connect(doctor).addRecord(
+      patient.address,
+      Category.Diagnosis,
+      hash,
+      "ipfs://registro",
+    );
+    await grants.connect(patient).revokeAccess(1);
+
+    await expect(
+      records.connect(doctor).correctRecord(
+        1,
+        ethers.keccak256(ethers.toUtf8Bytes("correcao")),
+        "ipfs://correcao",
+      ),
+    ).to.be.revertedWithCustomError(records, "AccessDenied");
   });
 });

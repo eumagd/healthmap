@@ -54,6 +54,7 @@ async function main() {
   );
   await grants.waitForDeployment();
   addresses.AccessGrants = await grants.getAddress();
+  await (await records.setAccessGrants(addresses.AccessGrants)).wait();
 
   for (const contractName of ["AuditLog"]) {
     const contractFactory = await hre.ethers.getContractFactory(contractName);

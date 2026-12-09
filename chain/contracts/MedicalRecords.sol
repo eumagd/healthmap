@@ -3,8 +3,21 @@ pragma solidity ^0.8.20;
 
 import "./HealthRegistry.sol";
 
+interface IAccessGrants {
+    function healthRegistry() external view returns (address);
+    function medicalRecords() external view returns (address);
+    function hasPermission(
+        address patient,
+        address grantee,
+        uint8 category,
+        uint8 permission
+    ) external view returns (bool);
+}
+
 contract MedicalRecords {
     enum Category { Exam, Diagnosis, Prescription }
+
+    uint8 private constant WRITE_PERMISSION = 2;
 
     struct Record {
         uint256 id;
@@ -19,6 +32,7 @@ contract MedicalRecords {
     }
 
     HealthRegistry public immutable healthRegistry;
+    IAccessGrants public accessGrants;
 
     mapping(uint256 => Record) private records;
     mapping(address => uint256[]) private patientRecordIds;
@@ -36,6 +50,7 @@ contract MedicalRecords {
         uint256 replaces
     );
     event RecordCorrected(uint256 indexed originalId, uint256 indexed correctionId);
+    event AccessGrantsConfigured(address indexed accessGrants);
 
     error InvalidRegistry();
     error InvalidPatient();
@@ -44,10 +59,32 @@ contract MedicalRecords {
     error InvalidStorageRef();
     error RecordNotFound();
     error RecordAlreadySuperseded();
+    error UnauthorizedConfiguration();
+    error InvalidAccessGrants();
+    error AccessGrantsNotConfigured();
+    error InvalidCategory();
+    error AccessDenied();
 
     constructor(address registryAddress) {
         if (registryAddress == address(0)) revert InvalidRegistry();
         healthRegistry = HealthRegistry(registryAddress);
+    }
+
+    function setAccessGrants(address grantsAddress) external {
+        if (msg.sender != healthRegistry.owner()) revert UnauthorizedConfiguration();
+        if (address(accessGrants) != address(0)) revert InvalidAccessGrants();
+        if (grantsAddress.code.length == 0) revert InvalidAccessGrants();
+
+        IAccessGrants grants = IAccessGrants(grantsAddress);
+        if (
+            grants.healthRegistry() != address(healthRegistry)
+            || grants.medicalRecords() != address(this)
+        ) {
+            revert InvalidAccessGrants();
+        }
+
+        accessGrants = grants;
+        emit AccessGrantsConfigured(grantsAddress);
     }
 
     function addRecord(
@@ -59,12 +96,7 @@ contract MedicalRecords {
         if (!healthRegistry.isValidated(patient, HealthRegistry.Role.Patient)) {
             revert InvalidPatient();
         }
-        if (
-            !healthRegistry.isValidated(msg.sender, HealthRegistry.Role.Doctor)
-            && !healthRegistry.isValidated(msg.sender, HealthRegistry.Role.Lab)
-        ) {
-            revert InvalidAuthor();
-        }
+        _requireAuthorPermission(patient, msg.sender, category);
         if (contentHash == bytes32(0)) revert InvalidHash();
         if (bytes(storageRef).length == 0) revert InvalidStorageRef();
 
@@ -79,12 +111,7 @@ contract MedicalRecords {
         Record storage original = records[recordId];
         if (original.id == 0) revert RecordNotFound();
         if (original.author != msg.sender) revert InvalidAuthor();
-        if (
-            !healthRegistry.isValidated(msg.sender, HealthRegistry.Role.Doctor)
-            && !healthRegistry.isValidated(msg.sender, HealthRegistry.Role.Lab)
-        ) {
-            revert InvalidAuthor();
-        }
+        _requireAuthorPermission(original.patient, msg.sender, original.category);
         if (original.superseded) revert RecordAlreadySuperseded();
         if (contentHash == bytes32(0)) revert InvalidHash();
         if (bytes(storageRef).length == 0) revert InvalidStorageRef();
@@ -151,5 +178,25 @@ contract MedicalRecords {
             replaces
         );
         return recordId;
+    }
+
+    function _requireAuthorPermission(
+        address patient,
+        address author,
+        Category category
+    ) private view {
+        bool isDoctor = healthRegistry.isValidated(author, HealthRegistry.Role.Doctor);
+        bool isLab = healthRegistry.isValidated(author, HealthRegistry.Role.Lab);
+        if (!isDoctor && !isLab) revert InvalidAuthor();
+        if ((isDoctor && category == Category.Exam) || (isLab && category != Category.Exam)) {
+            revert InvalidCategory();
+        }
+
+        if (isDoctor) {
+            if (address(accessGrants) == address(0)) revert AccessGrantsNotConfigured();
+            if (!accessGrants.hasPermission(patient, author, uint8(category), WRITE_PERMISSION)) {
+                revert AccessDenied();
+            }
+        }
     }
 }
