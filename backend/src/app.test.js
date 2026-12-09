@@ -738,7 +738,10 @@ function createWrappedKey() {
   }
 }
 
-async function createDocumentFixture({ maxBlobBytes } = {}) {
+async function createDocumentFixture({
+  maxBlobBytes,
+  accessGrants = { hasPermission: async () => true },
+} = {}) {
   const db = openMemoryDatabase()
   const wallets = {
     patient: Wallet.createRandom(),
@@ -800,7 +803,14 @@ async function createDocumentFixture({ maxBlobBytes } = {}) {
       blobs.delete(storageRef)
     },
   }
-  const app = createApp({ db, registry, medicalRecords, storage, maxBlobBytes })
+  const app = createApp({
+    db,
+    registry,
+    medicalRecords,
+    accessGrants,
+    storage,
+    maxBlobBytes,
+  })
   const server = app.listen(0)
   await new Promise((resolve) => server.once('listening', resolve))
   const baseUrl = `http://127.0.0.1:${server.address().port}`
@@ -925,6 +935,36 @@ test('upload respeita a categoria permitida para laboratório e médico', async 
   try {
     assert.equal((await fixture.upload({ category: 'diagnosis' })).status, 403)
     assert.equal((await fixture.upload({ role: 'doctor', category: 'exam' })).status, 403)
+  } finally {
+    await fixture.close()
+  }
+})
+
+test('upload médico exige permissão WRITE ativa para a categoria', async () => {
+  let writePermission = false
+  const permissionCalls = []
+  const fixture = await createDocumentFixture({
+    accessGrants: {
+      hasPermission: async (...args) => {
+        permissionCalls.push(args)
+        return writePermission
+      },
+    },
+  })
+  try {
+    const denied = await fixture.upload({ role: 'doctor' })
+    assert.equal(denied.status, 403)
+    assert.equal(fixture.db.prepare('SELECT COUNT(*) AS count FROM documents').get().count, 0)
+    assert.equal(fixture.blobs.size, 0)
+    assert.deepEqual(permissionCalls[0], [
+      fixture.addresses.patient,
+      fixture.addresses.doctor,
+      1n,
+      2,
+    ])
+
+    writePermission = true
+    assert.equal((await fixture.upload({ role: 'doctor' })).status, 201)
   } finally {
     await fixture.close()
   }

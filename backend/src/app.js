@@ -49,6 +49,7 @@ export function createApp({
   chainProvider,
   registry: registryOverride,
   medicalRecords: medicalRecordsOverride,
+  accessGrants: accessGrantsOverride,
   storage = new LocalStorageProvider(),
   maxBlobBytes = Number(process.env.MAX_BLOB_BYTES || DEFAULT_MAX_BLOB_BYTES),
   now = () => Date.now(),
@@ -84,8 +85,9 @@ export function createApp({
   const provider = chainProvider || new JsonRpcProvider(rpcUrl)
   let registry = registryOverride || null
   let medicalRecords = medicalRecordsOverride || null
+  let accessGrants = accessGrantsOverride || null
 
-  if (!registry || !medicalRecords) try {
+  if (!registry || !medicalRecords || !accessGrants) try {
     const addressesPath = path.join(currentDir, 'chain', 'addresses.json')
     const addresses = JSON.parse(fs.readFileSync(addressesPath, 'utf8'))
     if (!registry) {
@@ -100,9 +102,16 @@ export function createApp({
       )
       medicalRecords = new Contract(addresses.MedicalRecords, artifact.abi, provider)
     }
+    if (!accessGrants) {
+      const artifact = JSON.parse(
+        fs.readFileSync(path.join(currentDir, 'chain', 'AccessGrants.json'), 'utf8'),
+      )
+      accessGrants = new Contract(addresses.AccessGrants, artifact.abi, provider)
+    }
   } catch {
     if (!registryOverride) registry = null
     if (!medicalRecordsOverride) medicalRecords = null
+    if (!accessGrantsOverride) accessGrants = null
   }
 
   app.get('/api/health', (_req, res) => {
@@ -441,6 +450,30 @@ export function createApp({
       if (!isValidatedIdentity(patientResult.identity, 'patient')) {
         res.status(403).json({ error: 'O paciente não está validado na blockchain.' })
         return
+      }
+
+      if (req.auth.role === 'doctor') {
+        if (!accessGrants) {
+          res.status(503).json({ error: 'O contrato de permissões não está configurado.' })
+          return
+        }
+
+        let hasWritePermission
+        try {
+          hasWritePermission = await accessGrants.hasPermission(
+            patient,
+            req.auth.address,
+            categoryMap[category],
+            2,
+          )
+        } catch {
+          res.status(502).json({ error: 'Não foi possível validar a permissão do médico.' })
+          return
+        }
+        if (!hasWritePermission) {
+          res.status(403).json({ error: 'O médico não possui permissão de escrita para esta categoria.' })
+          return
+        }
       }
 
       const contentHash =

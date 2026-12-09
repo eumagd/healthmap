@@ -109,6 +109,16 @@
   background: var(--hm-green-light);
 }
 
+.physician-view-record.is-disabled {
+  display: inline-flex;
+  min-height: 30px;
+  align-items: center;
+  padding: 0 10px;
+  background: #e8edf0;
+  color: #55656f;
+  cursor: not-allowed;
+}
+
 .physician-empty-cell {
   padding: 18px 10px !important;
   color: var(--hm-text-muted);
@@ -139,6 +149,30 @@
   color: var(--hm-text);
   font-family: Consolas, monospace;
   font-size: 13px;
+}
+
+.physician-grant-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.physician-grant-list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 8px;
+  border-radius: var(--hm-radius);
+  background: var(--hm-background);
+  font-size: 12px;
+}
+
+.physician-grant-list li span {
+  color: var(--hm-text-muted);
 }
 
 .physician-token-card > p {

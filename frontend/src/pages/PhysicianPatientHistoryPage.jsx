@@ -1,8 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import PhysicianLayout from '../components/PhysicianLayout.jsx'
-import patientRecords from '../data/patientRecords.js'
-import physicianPatients from '../data/physicianPatients.js'
+import { loadPhysicianWorkspace } from '../services/physicianRecords.js'
 import matchesSearch from '../utils/matchesSearch.js'
 import './PhysicianPatientHistoryPage.css'
 
@@ -10,32 +9,64 @@ function PhysicianPatientHistoryPage() {
   const { patientId } = useParams()
   const [searchValue, setSearchValue] = useState('')
   const [notice, setNotice] = useState('')
-  const patient = physicianPatients.find(({ id }) => id === patientId)
-  const authorizedRecords = patient
-    ? patientRecords.filter((record) => patient.recordIds.includes(record.id))
-    : []
+  const [patient, setPatient] = useState(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [pageError, setPageError] = useState('')
+
+  useEffect(() => {
+    let isCurrent = true
+    setIsLoading(true)
+    setPageError('')
+    setPatient(null)
+    loadPhysicianWorkspace(patientId)
+      .then((patients) => {
+        if (isCurrent) setPatient(patients[0] || null)
+      })
+      .catch((error) => {
+        if (isCurrent) setPageError(error.message || 'Não foi possível carregar o histórico.')
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoading(false)
+      })
+
+    return () => {
+      isCurrent = false
+    }
+  }, [patientId])
+
+  const authorizedRecords = patient?.records || []
   const visibleRecords = authorizedRecords.filter((record) =>
     matchesSearch(
       searchValue,
       record.date,
       record.description,
-      record.responsible,
-      record.type,
+      record.author,
     ),
   )
 
-  if (!patient) {
+  if (isLoading || pageError || !patient) {
     return (
       <PhysicianLayout
         notice={notice}
         onNotice={setNotice}
         onSearchChange={setSearchValue}
-        pageTitle="Paciente não encontrado"
+        pageTitle={pageError ? 'Falha ao carregar o histórico' : 'Histórico do paciente'}
         searchValue={searchValue}
       >
         <section className="physician-card physician-patient-not-found">
-          <h1>Paciente não encontrado</h1>
-          <p>Não há acesso demonstrativo a este paciente.</p>
+          <h1>
+            {isLoading
+              ? 'Carregando histórico…'
+              : pageError
+                ? 'Não foi possível carregar o histórico'
+                : 'Paciente sem acesso ativo'}
+          </h1>
+          <p>
+            {pageError ||
+              (isLoading
+                ? 'Consultando autorizações e registros na blockchain.'
+                : 'Não há uma autorização ativa concedida a esta carteira.')}
+          </p>
           <Link className="physician-return" to="/medico">
             Voltar ao painel
           </Link>
@@ -54,22 +85,22 @@ function PhysicianPatientHistoryPage() {
     >
       <div className="physician-patient-heading">
         <div>
-          <h1>{patient.name}</h1>
+          <h1>Histórico do paciente</h1>
           <p>
-            Identidade {patient.identity} · acesso via token
+            Carteira {patient.address} · permissões verificadas na blockchain
           </p>
         </div>
         <Link
           className="physician-new-record"
-          to={`/medico/pacientes/${patient.id}/registro/novo`}
+          to={`/medico/pacientes/${patient.address}/registro/novo`}
         >
           Novo registro
         </Link>
       </div>
 
       <p className="physician-access-summary">
-        <strong>Permissões ativas:</strong> {patient.permissionsSummary} ·
-        restam {patient.expiresIn}. {patient.restrictedSummary}
+        <strong>Autorizações ativas:</strong> {patient.grants.length}. Os
+        escopos e permissões de cada grant são exibidos abaixo.
       </p>
 
       <div className="physician-patient-grid">
@@ -100,19 +131,15 @@ function PhysicianPatientHistoryPage() {
                     <td>
                       <strong>{record.description}</strong>
                     </td>
-                    <td>{record.responsible}</td>
+                    <td>{record.author}</td>
                     <td>
-                      <button
-                        className="physician-view-record"
-                        onClick={() =>
-                          setNotice(
-                            'A visualização do documento será disponibilizada após a integração.',
-                          )
-                        }
-                        type="button"
+                      <span
+                        aria-disabled="true"
+                        className="physician-view-record is-disabled"
+                        title="A consulta do arquivo depende da integração de compartilhamento de chaves."
                       >
-                        Ver
-                      </button>
+                        Conteúdo cifrado
+                      </span>
                     </td>
                   </tr>
                 ))}
@@ -120,7 +147,7 @@ function PhysicianPatientHistoryPage() {
                   <tr>
                     <td className="physician-empty-cell" colSpan="4">
                       {authorizedRecords.length === 0
-                        ? 'Nenhum registro demonstrativo está disponível para este paciente.'
+                        ? 'Nenhum registro com permissão de leitura está disponível.'
                         : 'Nenhum registro autorizado corresponde à busca.'}
                     </td>
                   </tr>
@@ -130,7 +157,9 @@ function PhysicianPatientHistoryPage() {
           </div>
 
           <p className="physician-restricted-records">
-            Histórico de cirurgias — sem permissão
+            A autorização on-chain permite consultar os metadados acima. A
+            abertura do conteúdo clínico cifrado ainda depende do compartilhamento
+            seguro da chave do documento.
           </p>
         </section>
 
@@ -139,13 +168,22 @@ function PhysicianPatientHistoryPage() {
             aria-labelledby="access-token-title"
             className="physician-card physician-token-card"
           >
-            <h2 id="access-token-title">Token de acesso</h2>
-            <code>{patient.authorizationToken}</code>
-            <p>
-              Expira em {patient.authorizationExpiresAt} · revogável pelo
-              paciente
-            </p>
-            <span className="physician-token-status">Ativo</span>
+            <h2 id="access-token-title">Autorizações ativas</h2>
+            <ul className="physician-grant-list">
+              {patient.grants.map((grant) => (
+                <li key={grant.id}>
+                  <code>Grant #{grant.id}</code>
+                  <span>
+                    até {new Date(grant.expiresAt * 1000).toLocaleDateString('pt-BR')}
+                  </span>
+                  <small>
+                    {grant.categoryNames.join(', ')} · {grant.permissionNames.join(', ')}
+                  </small>
+                </li>
+              ))}
+            </ul>
+            <p>O paciente pode revogar cada autorização na blockchain.</p>
+            <span className="physician-token-status">Ativas</span>
           </section>
 
           <aside className="physician-token-expiration">

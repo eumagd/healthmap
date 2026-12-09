@@ -1,36 +1,57 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import PhysicianLayout from '../components/PhysicianLayout.jsx'
-import physicianPatients from '../data/physicianPatients.js'
+import { loadPhysicianWorkspace } from '../services/physicianRecords.js'
 import matchesSearch from '../utils/matchesSearch.js'
 import './PhysicianDashboardPage.css'
-
-const recentRecords = [
-  {
-    description: 'Diagnóstico · João S.',
-    date: '15/01',
-    patientId: 'joao-silva',
-    recordId: 'diagnostico',
-  },
-  { description: 'Prescrição · João S.', date: '20/01' },
-  { description: 'Correção · João S.', date: '22/01' },
-]
 
 function PhysicianDashboardPage() {
   const [searchValue, setSearchValue] = useState('')
   const [notice, setNotice] = useState('')
-  const visiblePatients = physicianPatients.filter((patient) =>
+  const [patients, setPatients] = useState([])
+  const [isLoading, setIsLoading] = useState(true)
+
+  useEffect(() => {
+    let isCurrent = true
+    loadPhysicianWorkspace()
+      .then((result) => {
+        if (isCurrent) setPatients(result)
+      })
+      .catch((error) => {
+        if (isCurrent) setNotice(error.message || 'Não foi possível carregar os pacientes.')
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoading(false)
+      })
+
+    return () => {
+      isCurrent = false
+    }
+  }, [])
+
+  const visiblePatients = patients.filter((patient) =>
     matchesSearch(
       searchValue,
-      patient.name,
-      patient.identity,
-      patient.access,
-      patient.expiresIn,
+      patient.address,
+      patient.categories.join(' '),
+      patient.permissions.join(' '),
     ),
   )
-  const visibleRecords = recentRecords.filter((record) =>
-    matchesSearch(searchValue, record.description, record.date),
-  )
+  const recentRecords = patients
+    .flatMap((patient) =>
+      patient.records.map((record) => ({
+        ...record,
+        patientAddress: patient.address,
+      })),
+    )
+    .sort((a, b) => b.createdAt - a.createdAt)
+  const visibleRecords = recentRecords
+    .filter((record) =>
+      matchesSearch(searchValue, record.description, record.date, record.patientAddress),
+    )
+    .slice(0, 5)
+  const grantCount = patients.reduce((total, patient) => total + patient.grants.length, 0)
+  const recordCount = patients.reduce((total, patient) => total + patient.records.length, 0)
 
   return (
     <PhysicianLayout
@@ -42,7 +63,7 @@ function PhysicianDashboardPage() {
     >
       <div className="physician-page-heading">
         <div>
-          <h1>Bom dia, Dra. Ana</h1>
+          <h1>Painel do médico</h1>
           <p>Pacientes que concederam acesso a você.</p>
         </div>
       </div>
@@ -53,18 +74,18 @@ function PhysicianDashboardPage() {
       >
         <article className="physician-card physician-metric">
           <span>Pacientes com acesso</span>
-          <strong>2</strong>
-          <small>1 expira em 2 dias</small>
+          <strong>{isLoading ? '…' : patients.length}</strong>
+          <small>Autorizações ativas</small>
         </article>
         <article className="physician-card physician-metric">
-          <span>Nova autorização</span>
-          <strong>1</strong>
-          <small>Carlos P.</small>
+          <span>Grants ativos</span>
+          <strong>{isLoading ? '…' : grantCount}</strong>
+          <small>Registrados na blockchain</small>
         </article>
         <article className="physician-card physician-metric">
-          <span>Registros inseridos</span>
-          <strong>5</strong>
-          <small>Neste mês</small>
+          <span>Registros autorizados</span>
+          <strong>{isLoading ? '…' : recordCount}</strong>
+          <small>Com permissão de leitura</small>
         </article>
       </section>
 
@@ -83,7 +104,7 @@ function PhysicianDashboardPage() {
                 <tr>
                   <th scope="col">Paciente</th>
                   <th scope="col">Acesso</th>
-                  <th scope="col">Expira</th>
+                  <th scope="col">Grants ativos</th>
                   <th scope="col">
                     <span className="physician-sr-only">Ações</span>
                   </th>
@@ -91,25 +112,18 @@ function PhysicianDashboardPage() {
               </thead>
               <tbody>
                 {visiblePatients.map((patient) => (
-                  <tr key={patient.id}>
+                  <tr key={patient.address}>
                     <td>
-                      <strong>{patient.name}</strong>
                       <span className="physician-patient-identity">
-                        {patient.identity}
+                        {patient.address}
                       </span>
                     </td>
-                    <td>{patient.access}</td>
-                    <td>
-                      <span
-                        className={`physician-badge is-${patient.status}`}
-                      >
-                        {patient.expiresIn}
-                      </span>
-                    </td>
+                    <td>{patient.categories.join(', ') || '—'}</td>
+                    <td>{patient.grants.length}</td>
                     <td>
                       <Link
                         className="physician-open"
-                        to={`/medico/pacientes/${patient.id}`}
+                        to={`/medico/pacientes/${patient.address}`}
                       >
                         Abrir
                       </Link>
@@ -119,7 +133,9 @@ function PhysicianDashboardPage() {
                 {visiblePatients.length === 0 && (
                   <tr>
                     <td className="physician-empty-cell" colSpan="4">
-                      Nenhum paciente corresponde à busca.
+                      {isLoading
+                        ? 'Carregando autorizações da blockchain…'
+                        : 'Nenhum paciente com autorização ativa corresponde à busca.'}
                     </td>
                   </tr>
                 )}
@@ -137,22 +153,20 @@ function PhysicianDashboardPage() {
             {visibleRecords.map((record) => (
               <li key={record.description}>
                 <span aria-hidden="true" />
-                {record.patientId && record.recordId ? (
-                  <Link
-                    className="physician-correct-recent-record"
-                    to={`/medico/pacientes/${record.patientId}/registro/${record.recordId}/correcao`}
-                  >
-                    {record.description} · Corrigir
-                  </Link>
-                ) : (
-                  <span>{record.description}</span>
-                )}
+                <Link
+                  className="physician-correct-recent-record"
+                  to={`/medico/pacientes/${record.patientAddress}`}
+                >
+                  {record.description} · {record.patientAddress}
+                </Link>
                 <time>{record.date}</time>
               </li>
             ))}
             {visibleRecords.length === 0 && (
               <li className="physician-empty-records">
-                Nenhum registro corresponde à busca.
+                {isLoading
+                  ? 'Carregando registros autorizados…'
+                  : 'Nenhum registro com acesso de leitura disponível.'}
               </li>
             )}
           </ul>
