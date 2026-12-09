@@ -3,8 +3,9 @@ import { BrowserProvider, Contract, getAddress, getBytes, isAddress } from 'ethe
 import { Link } from 'react-router-dom'
 import PatientLayout from '../components/PatientLayout.jsx'
 import { getStoredSession } from '../services/auth.js'
-import { getDocumentKey, shareDocumentKey } from '../services/api.js'
-import { deriveKeyPair, unwrapKey, wrapKey } from '../services/crypto.js'
+import { getDocumentKey } from '../services/api.js'
+import { deriveKeyPair, unwrapKey } from '../services/crypto.js'
+import { shareDocumentKeys } from '../services/patientDocumentSharing.js'
 import AccessGrantsArtifact from '../contracts/AccessGrants.json'
 import HealthRegistryArtifact from '../contracts/HealthRegistry.json'
 import MedicalRecordsArtifact from '../contracts/MedicalRecords.json'
@@ -302,43 +303,19 @@ function PatientShareHistoryPage() {
         throw new Error('A autorização foi confirmada, mas seu identificador não foi encontrado.')
       }
 
-      const sharedRecordIds = []
-      const failedShares = []
-      for (let index = 0; index < documentsToShare.length; index += 1) {
-        const document = documentsToShare[index]
-        let dek
-        try {
+      const { sharedRecordIds, failedShares } = await shareDocumentKeys({
+        documents: documentsToShare,
+        grantId,
+        patientPrivateKey: patientKeyPair?.privateKey,
+        patientAddress: signerAddress,
+        recipientAddress: normalizedDoctorAddress,
+        recipientPublicKey: doctorPublicKey,
+        token: session.token,
+        onProgress: (index, total) =>
           setNotice(
-            `Autorização #${grantId.toString()} confirmada. Compartilhando chave ${index + 1} de ${documentsToShare.length}...`,
-          )
-          dek = await unwrapKey({
-            wrapped: document.wrappedKey,
-            recipientPrivateKey: patientKeyPair.privateKey,
-            recipientAddress: signerAddress,
-            contentHash: document.contentHash,
-          })
-          const doctorWrappedKey = await wrapKey({
-            dek,
-            recipientPublicKey: doctorPublicKey,
-            recipientAddress: normalizedDoctorAddress,
-            contentHash: document.contentHash,
-          })
-          await shareDocumentKey({
-            token: session.token,
-            recordId: document.recordId,
-            grantId,
-            wrappedKey: doctorWrappedKey,
-          })
-          sharedRecordIds.push(document.recordId)
-        } catch (error) {
-          failedShares.push({
-            recordId: document.recordId,
-            message: error.message || 'Falha ao compartilhar esta chave.',
-          })
-        } finally {
-          dek?.fill(0)
-        }
-      }
+            `Autorização #${grantId.toString()} confirmada. Compartilhando chave ${index + 1} de ${total}...`,
+          ),
+      })
 
       if (failedShares.length > 0) {
         const failures = failedShares
@@ -524,8 +501,9 @@ function PatientShareHistoryPage() {
               Ao permitir leitura, será solicitada uma assinatura sem custo
               para reembrulhar no navegador as chaves dos documentos existentes
               para o médico autorizado. O servidor recebe apenas chaves e
-              arquivos cifrados. Revogar o grant bloqueia novos downloads, mas
-              não apaga cópias já obtidas.
+              arquivos cifrados. Para documentos adicionados depois, use
+              “Sincronizar chaves” na tela de autorizações. Revogar o grant
+              bloqueia novos downloads, mas não apaga cópias já obtidas.
             </span>
           </div>
 
