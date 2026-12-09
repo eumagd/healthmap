@@ -738,10 +738,7 @@ function createWrappedKey() {
   }
 }
 
-async function createDocumentFixture({
-  maxBlobBytes,
-  accessGrants = { hasPermission: async () => true },
-} = {}) {
+async function createDocumentFixture({ maxBlobBytes, accessGrants: accessGrantsOverride } = {}) {
   const db = openMemoryDatabase()
   const wallets = {
     patient: Wallet.createRandom(),
@@ -772,6 +769,7 @@ async function createDocumentFixture({
     ]),
   )
   const records = new Map()
+  const grants = new Map()
   const registry = {
     getIdentity: async (address) => identities.get(address.toLowerCase()) || {
       registeredAt: 0n,
@@ -789,6 +787,49 @@ async function createDocumentFixture({
       storageRef: '',
     },
   }
+  const defaultAccessGrants = {
+    filters: {
+      AccessGranted: (_grantId, patient, grantee) => ({
+        patient: patient?.toLowerCase() || null,
+        grantee: grantee?.toLowerCase() || null,
+      }),
+    },
+    queryFilter: async (filter) =>
+      [...grants.values()]
+        .filter(
+          (grant) =>
+            (!filter.patient || grant.patient === filter.patient) &&
+            (!filter.grantee || grant.grantee === filter.grantee),
+        )
+        .map((grant) => ({ args: { grantId: grant.id } })),
+    getGrant: async (grantId) => grants.get(String(grantId)),
+    isGrantActive: async (grantId) => {
+      const grant = grants.get(String(grantId))
+      return Boolean(
+        grant &&
+          !grant.revoked &&
+          grant.expiresAt > BigInt(Math.floor(Date.now() / 1000)),
+      )
+    },
+    hasPermission: async () => true,
+    checkAccess: async (grantId, grantee, recordId, category, permission) => {
+      const grant = grants.get(String(grantId))
+      const record = records.get(String(recordId))
+      return Boolean(
+        grant &&
+          record &&
+          !grant.revoked &&
+          grant.expiresAt > BigInt(Math.floor(Date.now() / 1000)) &&
+          grant.patient === record.patient &&
+          grant.grantee === grantee.toLowerCase() &&
+          grant.categoriesMask & (1 << Number(category)) &&
+          (grant.permissions & Number(permission)) === Number(permission) &&
+          (!grant.recordIds?.length || grant.recordIds.includes(String(recordId))),
+      )
+    },
+  }
+  const accessGrants = { ...defaultAccessGrants, ...accessGrantsOverride }
+  const chainProvider = { getBlockNumber: async () => 1 }
   const blobs = new Map()
   const storage = {
     async put(id, bytes) {
@@ -805,6 +846,7 @@ async function createDocumentFixture({
   }
   const app = createApp({
     db,
+    chainProvider,
     registry,
     medicalRecords,
     accessGrants,
@@ -882,6 +924,7 @@ async function createDocumentFixture({
     db,
     identities,
     login,
+    grants,
     medicalRecords,
     records,
     server,
@@ -965,6 +1008,203 @@ test('upload médico exige permissão WRITE ativa para a categoria', async () =>
 
     writePermission = true
     assert.equal((await fixture.upload({ role: 'doctor' })).status, 201)
+  } finally {
+    await fixture.close()
+  }
+})
+
+test('paciente compartilha a chave e médico acessa o arquivo somente com grant READ ativo', async () => {
+  const fixture = await createDocumentFixture()
+  try {
+    const blob = createBlob()
+    const uploadResult = await (await fixture.upload({ blob })).json()
+    fixture.records.set('42', {
+      id: 42n,
+      patient: fixture.addresses.patient,
+      author: fixture.addresses.lab,
+      category: 0n,
+      contentHash: uploadResult.contentHash,
+      storageRef: uploadResult.storageRef,
+    })
+    const patientKey = createWrappedKey()
+    const labToken = await fixture.login('lab')
+    assert.equal(
+      (await fixture.confirm(uploadResult.id, '42', labToken, patientKey)).status,
+      200,
+    )
+
+    const doctorToken = await fixture.login('doctor')
+    const patientToken = await fixture.login('patient')
+    const keyUrl = `${fixture.baseUrl}/api/documents/42/key`
+    const blobUrl = `${fixture.baseUrl}/api/documents/42/blob`
+    const patientKeyResponse = await fetch(keyUrl, {
+      headers: { Authorization: `Bearer ${patientToken}` },
+    })
+    assert.equal(patientKeyResponse.status, 200)
+    assert.deepEqual((await patientKeyResponse.json()).wrappedKey, patientKey)
+    const patientBlobResponse = await fetch(blobUrl, {
+      headers: { Authorization: `Bearer ${patientToken}` },
+    })
+    assert.equal(patientBlobResponse.status, 200)
+    assert.deepEqual(
+      Buffer.from(await patientBlobResponse.arrayBuffer()),
+      blob,
+    )
+
+    assert.equal(
+      (
+        await fetch(keyUrl, {
+          headers: { Authorization: `Bearer ${doctorToken}` },
+        })
+      ).status,
+      403,
+    )
+
+    fixture.grants.set('7', {
+      id: 7n,
+      patient: fixture.addresses.patient,
+      grantee: fixture.addresses.doctor,
+      categoriesMask: 1,
+      permissions: 1,
+      expiresAt: BigInt(Math.floor(Date.now() / 1000) + 3600),
+      revoked: false,
+      recordIds: [],
+    })
+    assert.equal(
+      (
+        await fetch(keyUrl, {
+          headers: { Authorization: `Bearer ${doctorToken}` },
+        })
+      ).status,
+      404,
+    )
+    assert.equal(
+      (
+        await fetch(blobUrl, {
+          headers: { Authorization: `Bearer ${doctorToken}` },
+        })
+      ).status,
+      404,
+    )
+
+    const doctorKey = createWrappedKey()
+    const shareResponse = await fetch(`${fixture.baseUrl}/api/documents/42/share`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${patientToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ grantId: '7', wrappedKey: doctorKey }),
+    })
+    assert.equal(shareResponse.status, 201)
+    assert.deepEqual(await shareResponse.json(), {
+      recordId: '42',
+      grantId: '7',
+      recipient: fixture.addresses.doctor,
+      status: 'shared',
+    })
+
+    const keyResponse = await fetch(keyUrl, {
+      headers: { Authorization: `Bearer ${doctorToken}` },
+    })
+    assert.equal(keyResponse.status, 200)
+    assert.equal(keyResponse.headers.get('cache-control'), 'no-store')
+    assert.deepEqual((await keyResponse.json()).wrappedKey, doctorKey)
+
+    const blobResponse = await fetch(blobUrl, {
+      headers: { Authorization: `Bearer ${doctorToken}` },
+    })
+    assert.equal(blobResponse.status, 200)
+    assert.equal(blobResponse.headers.get('cache-control'), 'no-store')
+    assert.equal(blobResponse.headers.get('x-content-hash'), uploadResult.contentHash)
+    assert.deepEqual(
+      Buffer.from(await blobResponse.arrayBuffer()),
+      blob,
+    )
+
+    fixture.grants.get('7').revoked = true
+    assert.equal(
+      (
+        await fetch(keyUrl, {
+          headers: { Authorization: `Bearer ${doctorToken}` },
+        })
+      ).status,
+      403,
+    )
+    assert.equal(
+      (
+        await fetch(blobUrl, {
+          headers: { Authorization: `Bearer ${doctorToken}` },
+        })
+      ).status,
+      403,
+    )
+  } finally {
+    await fixture.close()
+  }
+})
+
+test('paciente não pode compartilhar chave por grant sem READ ou fora do escopo', async () => {
+  const fixture = await createDocumentFixture()
+  try {
+    const uploadResult = await (await fixture.upload()).json()
+    fixture.records.set('42', {
+      id: 42n,
+      patient: fixture.addresses.patient,
+      author: fixture.addresses.lab,
+      category: 0n,
+      contentHash: uploadResult.contentHash,
+      storageRef: uploadResult.storageRef,
+    })
+    assert.equal(
+      (
+        await fixture.confirm(
+          uploadResult.id,
+          '42',
+          await fixture.login('lab'),
+        )
+      ).status,
+      200,
+    )
+
+    fixture.grants.set('8', {
+      id: 8n,
+      patient: fixture.addresses.patient,
+      grantee: fixture.addresses.doctor,
+      categoriesMask: 1,
+      permissions: 2,
+      expiresAt: BigInt(Math.floor(Date.now() / 1000) + 3600),
+      revoked: false,
+      recordIds: [],
+    })
+    const patientToken = await fixture.login('patient')
+    const shareUrl = `${fixture.baseUrl}/api/documents/42/share`
+    const writeOnlyResponse = await fetch(shareUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${patientToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ grantId: '8', wrappedKey: createWrappedKey() }),
+    })
+    assert.equal(writeOnlyResponse.status, 403)
+
+    fixture.grants.get('8').permissions = 1
+    fixture.grants.get('8').recordIds = ['99']
+    const outOfScopeResponse = await fetch(shareUrl, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${patientToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ grantId: '8', wrappedKey: createWrappedKey() }),
+    })
+    assert.equal(outOfScopeResponse.status, 403)
+    assert.equal(
+      fixture.db.prepare('SELECT COUNT(*) AS count FROM wrapped_keys WHERE recipient = ?')
+        .get(fixture.addresses.doctor).count,
+      0,
+    )
   } finally {
     await fixture.close()
   }

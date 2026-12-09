@@ -44,6 +44,27 @@ function decodeBase64(value, expectedLength) {
   return value
 }
 
+function isUint256Id(value) {
+  return (
+    typeof value === 'string' &&
+    /^[1-9]\d*$/.test(value) &&
+    value.length <= 78 &&
+    BigInt(value) <= (1n << 256n) - 1n
+  )
+}
+
+function isValidWrappedKey(wrappedKey) {
+  return (
+    wrappedKey &&
+    typeof wrappedKey === 'object' &&
+    !Array.isArray(wrappedKey) &&
+    wrappedKey.v === 1 &&
+    decodeBase64(wrappedKey.ephemeralPub, 32) &&
+    decodeBase64(wrappedKey.iv, 12) &&
+    decodeBase64(wrappedKey.wrappedKey, 48)
+  )
+}
+
 export function createApp({
   db = openDatabase(),
   chainProvider,
@@ -544,24 +565,11 @@ export function createApp({
     }
 
     const { recordId, wrappedKey } = req.body || {}
-    if (
-      typeof recordId !== 'string' ||
-      !/^[1-9]\d*$/.test(recordId) ||
-      recordId.length > 78 ||
-      BigInt(recordId) > (1n << 256n) - 1n
-    ) {
+    if (!isUint256Id(recordId)) {
       res.status(400).json({ error: 'Identificador do registro on-chain inválido.' })
       return
     }
-    if (
-      !wrappedKey ||
-      typeof wrappedKey !== 'object' ||
-      Array.isArray(wrappedKey) ||
-      wrappedKey.v !== 1 ||
-      !decodeBase64(wrappedKey.ephemeralPub, 32) ||
-      !decodeBase64(wrappedKey.iv, 12) ||
-      !decodeBase64(wrappedKey.wrappedKey, 48)
-    ) {
+    if (!isValidWrappedKey(wrappedKey)) {
       res.status(400).json({ error: 'Chave embrulhada inválida.' })
       return
     }
@@ -685,6 +693,319 @@ export function createApp({
       status: 'confirmed',
     })
   })
+
+  async function loadConfirmedDocument(recordId, res) {
+    if (!isUint256Id(recordId)) {
+      res.status(400).json({ error: 'Identificador do registro on-chain inválido.' })
+      return null
+    }
+
+    const document = db.prepare(`
+      SELECT id, record_id, patient, category, storage_ref, content_hash, status
+      FROM documents
+      WHERE record_id = ? AND status = 'confirmed'
+    `).get(BigInt(recordId).toString())
+    if (!document) {
+      res.status(404).json({ error: 'Documento confirmado não encontrado.' })
+      return null
+    }
+    if (!medicalRecords) {
+      res.status(503).json({ error: 'O contrato de registros médicos não está configurado.' })
+      return null
+    }
+
+    let record
+    try {
+      record = await medicalRecords.getRecord(recordId)
+    } catch {
+      res.status(502).json({ error: 'Não foi possível consultar o registro na blockchain.' })
+      return null
+    }
+    if (
+      !record ||
+      BigInt(record.id) !== BigInt(recordId) ||
+      normalizeAddress(record.patient) !== document.patient ||
+      BigInt(record.category) !== categoryMap[document.category] ||
+      String(record.contentHash).toLowerCase() !== document.content_hash ||
+      String(record.storageRef) !== document.storage_ref
+    ) {
+      res.status(409).json({ error: 'O documento não corresponde ao registro da blockchain.' })
+      return null
+    }
+
+    return { document, record }
+  }
+
+  async function validatePatientDocumentOwner(address, document, res) {
+    if (address !== document.patient) {
+      res.status(403).json({ error: 'Somente o paciente pode acessar a chave original.' })
+      return false
+    }
+    const result = await getIdentity(address)
+    if (result.error) {
+      res.status(result.status).json({ error: result.error })
+      return false
+    }
+    if (!isValidatedIdentity(result.identity, 'patient')) {
+      res.status(403).json({ error: 'A identidade do paciente não está validada.' })
+      return false
+    }
+    return true
+  }
+
+  async function getActiveReadGrant(document, record, doctorAddress, res) {
+    if (!accessGrants) {
+      res.status(503).json({ error: 'O contrato de permissões não está configurado.' })
+      return null
+    }
+
+    let events
+    try {
+      const filter = accessGrants.filters.AccessGranted(
+        null,
+        document.patient,
+        doctorAddress,
+      )
+      const latestBlock = await provider.getBlockNumber()
+      events = await accessGrants.queryFilter(filter, 0, latestBlock)
+    } catch {
+      res.status(502).json({ error: 'Não foi possível consultar as autorizações na blockchain.' })
+      return null
+    }
+
+    try {
+      for (const event of events) {
+        const grantId = event.args.grantId
+        if (!(await accessGrants.isGrantActive(grantId))) continue
+        const allowed = await accessGrants.checkAccess(
+          grantId,
+          doctorAddress,
+          record.id,
+          record.category,
+          1,
+        )
+        if (allowed) return grantId.toString()
+      }
+    } catch {
+      res.status(502).json({ error: 'Não foi possível validar a permissão de leitura.' })
+      return null
+    }
+
+    res.status(403).json({ error: 'Não há permissão de leitura ativa para este registro.' })
+    return null
+  }
+
+  async function authorizeDocumentRead(req, document, record, res) {
+    if (req.auth.role === 'patient') {
+      const isOwner = await validatePatientDocumentOwner(
+        req.auth.address,
+        document,
+        res,
+      )
+      return isOwner ? { recipient: req.auth.address, grantId: null } : null
+    }
+    if (req.auth.role !== 'doctor') {
+      res.status(403).json({ error: 'Perfil sem permissão para acessar documentos.' })
+      return null
+    }
+
+    const grantId = await getActiveReadGrant(
+      document,
+      record,
+      req.auth.address,
+      res,
+    )
+    return grantId ? { recipient: req.auth.address, grantId } : null
+  }
+
+  app.get(
+    '/api/documents/:recordId/key',
+    requireSession,
+    requireRoles('patient', 'doctor'),
+    async (req, res) => {
+      const loaded = await loadConfirmedDocument(req.params.recordId, res)
+      if (!loaded) return
+      const access = await authorizeDocumentRead(
+        req,
+        loaded.document,
+        loaded.record,
+        res,
+      )
+      if (!access) return
+
+      const key = db.prepare(`
+        SELECT ephemeral_pub, iv, wrapped_key
+        FROM wrapped_keys
+        WHERE document_id = ? AND recipient = ?
+      `).get(loaded.document.id, access.recipient)
+      if (!key) {
+        res.status(404).json({ error: 'A chave deste documento ainda não foi compartilhada com esta carteira.' })
+        return
+      }
+
+      res.setHeader('Cache-Control', 'no-store')
+      res.json({
+        recordId: loaded.document.record_id,
+        category: loaded.document.category,
+        contentHash: loaded.document.content_hash,
+        wrappedKey: {
+          v: 1,
+          ephemeralPub: key.ephemeral_pub,
+          iv: key.iv,
+          wrappedKey: key.wrapped_key,
+        },
+      })
+    },
+  )
+
+  app.get(
+    '/api/documents/:recordId/blob',
+    requireSession,
+    requireRoles('patient', 'doctor'),
+    async (req, res) => {
+      const loaded = await loadConfirmedDocument(req.params.recordId, res)
+      if (!loaded) return
+      const access = await authorizeDocumentRead(
+        req,
+        loaded.document,
+        loaded.record,
+        res,
+      )
+      if (!access) return
+
+      const hasWrappedKey = db.prepare(`
+        SELECT 1
+        FROM wrapped_keys
+        WHERE document_id = ? AND recipient = ?
+      `).get(loaded.document.id, access.recipient)
+      if (!hasWrappedKey) {
+        res.status(404).json({ error: 'A chave deste documento ainda não foi compartilhada com esta carteira.' })
+        return
+      }
+
+      let blob
+      try {
+        blob = await storage.get(loaded.document.storage_ref)
+      } catch {
+        res.status(500).json({ error: 'Não foi possível recuperar o documento cifrado.' })
+        return
+      }
+      if (!Buffer.isBuffer(blob)) {
+        res.status(404).json({ error: 'O arquivo cifrado não foi encontrado.' })
+        return
+      }
+
+      res.setHeader('Cache-Control', 'no-store')
+      res.setHeader('Content-Type', 'application/octet-stream')
+      res.setHeader('X-Content-Hash', loaded.document.content_hash)
+      res.send(blob)
+    },
+  )
+
+  app.post(
+    '/api/documents/:recordId/share',
+    requireSession,
+    requireRoles('patient'),
+    async (req, res) => {
+      const loaded = await loadConfirmedDocument(req.params.recordId, res)
+      if (!loaded) return
+      const { grantId, wrappedKey } = req.body || {}
+      if (!isUint256Id(grantId)) {
+        res.status(400).json({ error: 'Identificador da autorização inválido.' })
+        return
+      }
+      if (!isValidWrappedKey(wrappedKey)) {
+        res.status(400).json({ error: 'Chave embrulhada inválida.' })
+        return
+      }
+      if (
+        !(await validatePatientDocumentOwner(
+          req.auth.address,
+          loaded.document,
+          res,
+        ))
+      ) {
+        return
+      }
+      if (!accessGrants) {
+        res.status(503).json({ error: 'O contrato de permissões não está configurado.' })
+        return
+      }
+
+      let grant
+      let isGrantActive
+      try {
+        isGrantActive = await accessGrants.isGrantActive(grantId)
+      } catch {
+        res.status(502).json({ error: 'Não foi possível consultar a autorização na blockchain.' })
+        return
+      }
+      if (!isGrantActive) {
+        res.status(403).json({ error: 'A autorização não está ativa.' })
+        return
+      }
+      try {
+        grant = await accessGrants.getGrant(grantId)
+      } catch {
+        res.status(502).json({ error: 'Não foi possível consultar a autorização na blockchain.' })
+        return
+      }
+      const recipient = normalizeAddress(grant?.grantee)
+      if (!grant || normalizeAddress(grant.patient) !== loaded.document.patient || !recipient) {
+        res.status(403).json({ error: 'A autorização não pertence a este paciente.' })
+        return
+      }
+
+      let hasReadAccess
+      try {
+        hasReadAccess = await accessGrants.checkAccess(
+          grantId,
+          recipient,
+          loaded.record.id,
+          loaded.record.category,
+          1,
+        )
+      } catch {
+        res.status(502).json({ error: 'Não foi possível validar o escopo da autorização.' })
+        return
+      }
+      if (!hasReadAccess) {
+        res.status(403).json({ error: 'A autorização não permite ler este registro.' })
+        return
+      }
+
+      try {
+        db.prepare(`
+          INSERT INTO wrapped_keys (
+            document_id, recipient, ephemeral_pub, iv, wrapped_key, grant_id
+          ) VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(document_id, recipient) DO UPDATE SET
+            ephemeral_pub = excluded.ephemeral_pub,
+            iv = excluded.iv,
+            wrapped_key = excluded.wrapped_key,
+            grant_id = excluded.grant_id,
+            created_at = unixepoch()
+        `).run(
+          loaded.document.id,
+          recipient,
+          wrappedKey.ephemeralPub,
+          wrappedKey.iv,
+          wrappedKey.wrappedKey,
+          BigInt(grantId).toString(),
+        )
+      } catch {
+        res.status(500).json({ error: 'Não foi possível compartilhar a chave do documento.' })
+        return
+      }
+
+      res.status(201).json({
+        recordId: loaded.document.record_id,
+        grantId: BigInt(grantId).toString(),
+        recipient,
+        status: 'shared',
+      })
+    },
+  )
 
   function parseUserPayload(req, res) {
     const { address, role, name, email, document, crm, specialty } = req.body
