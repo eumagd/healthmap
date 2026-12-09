@@ -706,7 +706,10 @@ export function createApp({
       WHERE record_id = ? AND status = 'confirmed'
     `).get(BigInt(recordId).toString())
     if (!document) {
-      res.status(404).json({ error: 'Documento confirmado não encontrado.' })
+      res.status(404).json({
+        code: 'DOCUMENT_NOT_FOUND',
+        error: 'Documento confirmado não encontrado.',
+      })
       return null
     }
     if (!medicalRecords) {
@@ -839,7 +842,10 @@ export function createApp({
         WHERE document_id = ? AND recipient = ?
       `).get(loaded.document.id, access.recipient)
       if (!key) {
-        res.status(404).json({ error: 'A chave deste documento ainda não foi compartilhada com esta carteira.' })
+        res.status(404).json({
+          code: 'DOCUMENT_KEY_NOT_SHARED',
+          error: 'A chave deste documento ainda não foi compartilhada com esta carteira.',
+        })
         return
       }
 
@@ -879,7 +885,10 @@ export function createApp({
         WHERE document_id = ? AND recipient = ?
       `).get(loaded.document.id, access.recipient)
       if (!hasWrappedKey) {
-        res.status(404).json({ error: 'A chave deste documento ainda não foi compartilhada com esta carteira.' })
+        res.status(404).json({
+          code: 'DOCUMENT_KEY_NOT_SHARED',
+          error: 'A chave deste documento ainda não foi compartilhada com esta carteira.',
+        })
         return
       }
 

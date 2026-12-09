@@ -1037,6 +1037,15 @@ test('paciente compartilha a chave e médico acessa o arquivo somente com grant 
     const patientToken = await fixture.login('patient')
     const keyUrl = `${fixture.baseUrl}/api/documents/42/key`
     const blobUrl = `${fixture.baseUrl}/api/documents/42/blob`
+    const missingDocumentResponse = await fetch(
+      `${fixture.baseUrl}/api/documents/999/key`,
+      { headers: { Authorization: `Bearer ${patientToken}` } },
+    )
+    assert.equal(missingDocumentResponse.status, 404)
+    assert.equal(
+      (await missingDocumentResponse.json()).code,
+      'DOCUMENT_NOT_FOUND',
+    )
     const patientKeyResponse = await fetch(keyUrl, {
       headers: { Authorization: `Bearer ${patientToken}` },
     })

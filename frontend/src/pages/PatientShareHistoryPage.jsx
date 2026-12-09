@@ -1,10 +1,13 @@
 import { useState } from 'react'
-import { BrowserProvider, Contract, getAddress, isAddress } from 'ethers'
+import { BrowserProvider, Contract, getAddress, getBytes, isAddress } from 'ethers'
 import { Link } from 'react-router-dom'
 import PatientLayout from '../components/PatientLayout.jsx'
 import { getStoredSession } from '../services/auth.js'
+import { getDocumentKey, shareDocumentKey } from '../services/api.js'
+import { deriveKeyPair, unwrapKey, wrapKey } from '../services/crypto.js'
 import AccessGrantsArtifact from '../contracts/AccessGrants.json'
 import HealthRegistryArtifact from '../contracts/HealthRegistry.json'
+import MedicalRecordsArtifact from '../contracts/MedicalRecords.json'
 import contractAddresses from '../contracts/addresses.json'
 import './PatientShareHistoryPage.css'
 
@@ -24,6 +27,11 @@ const permissionTypes = [
 ]
 
 const steps = ['Médico', 'Documentos', 'Permissões', 'Revisão']
+const categorySlugs = ['exam', 'diagnosis', 'prescription']
+
+function bytesMatch(left, right) {
+  return left.length === right.length && left.every((byte, index) => byte === right[index])
+}
 
 function getGrantErrorMessage(error, contractInterface) {
   if (
@@ -31,7 +39,7 @@ function getGrantErrorMessage(error, contractInterface) {
     error?.code === 4001 ||
     error?.info?.error?.code === 4001
   ) {
-    return 'Você recusou a transação de autorização na carteira.'
+    return 'Você recusou uma assinatura ou transação na carteira.'
   }
 
   const errorData =
@@ -138,6 +146,9 @@ function PatientShareHistoryPage() {
 
     setIsSubmitting(true)
     let grants
+    let patientKeyPair
+    let patientPublicKey
+    let doctorPublicKey
     try {
       const session = getStoredSession()
       if (!session?.token || session.role !== 'patient' || !session.address) {
@@ -175,6 +186,79 @@ function PatientShareHistoryPage() {
         doctorIdentity.role !== 2n
       ) {
         throw new Error('O endereço informado não pertence a um médico validado.')
+      }
+
+      const medicalRecords = new Contract(
+        contractAddresses.MedicalRecords,
+        MedicalRecordsArtifact.abi,
+        provider,
+      )
+      const documentsToShare = []
+      if (selectedPermissions.read) {
+        doctorPublicKey = getBytes(doctorIdentity.encPublicKey)
+        if (doctorPublicKey.length !== 32 || doctorPublicKey.every((byte) => byte === 0)) {
+          throw new Error('O médico não possui uma chave de criptografia válida.')
+        }
+
+        setNotice('Verificando documentos cifrados existentes...')
+        const recordIds = await medicalRecords.getPatientRecordIds(signerAddress)
+        for (const recordId of recordIds) {
+          const record = await medicalRecords.getRecord(recordId)
+          const category = Number(record.category)
+          const selectedType = documentTypes.find((type) => type.category === category)
+          if (!selectedType || !selectedDocuments[selectedType.id]) {
+            continue
+          }
+
+          const documentKey = await getDocumentKey({
+            token: session.token,
+            recordId,
+          })
+          if (!documentKey) continue
+          if (
+            documentKey.category !== categorySlugs[category] ||
+            documentKey.contentHash.toLowerCase() !== record.contentHash.toLowerCase()
+          ) {
+            throw new Error(
+              `Os metadados do documento #${recordId.toString()} não correspondem à blockchain.`,
+            )
+          }
+          documentsToShare.push({
+            recordId: recordId.toString(),
+            category,
+            contentHash: record.contentHash,
+            wrappedKey: documentKey.wrappedKey,
+          })
+        }
+
+        if (documentsToShare.length > 0) {
+          setNotice('Assine a mensagem da carteira para preparar o compartilhamento seguro...')
+          patientKeyPair = await deriveKeyPair(signer)
+          patientPublicKey = getBytes(patientIdentity.encPublicKey)
+          if (
+            patientPublicKey.length !== 32 ||
+            patientPublicKey.every((byte) => byte === 0) ||
+            !bytesMatch(patientKeyPair.publicKey, patientPublicKey)
+          ) {
+            throw new Error(
+              'A chave de criptografia desta carteira não corresponde à chave cadastrada.',
+            )
+          }
+
+          for (const document of documentsToShare) {
+            let dek
+            try {
+              dek = await unwrapKey({
+                wrapped: document.wrappedKey,
+                recipientPrivateKey: patientKeyPair.privateKey,
+                recipientAddress: signerAddress,
+                contentHash: document.contentHash,
+              })
+            } finally {
+              dek?.fill(0)
+            }
+          }
+        }
       }
 
       const latestBlock = await provider.getBlock('latest')
@@ -218,13 +302,72 @@ function PatientShareHistoryPage() {
         throw new Error('A autorização foi confirmada, mas seu identificador não foi encontrado.')
       }
 
-      setNotice(
-        `Autorização #${grantId.toString()} registrada. Transação: ${tx.hash}`,
-      )
+      const sharedRecordIds = []
+      const failedShares = []
+      for (let index = 0; index < documentsToShare.length; index += 1) {
+        const document = documentsToShare[index]
+        let dek
+        try {
+          setNotice(
+            `Autorização #${grantId.toString()} confirmada. Compartilhando chave ${index + 1} de ${documentsToShare.length}...`,
+          )
+          dek = await unwrapKey({
+            wrapped: document.wrappedKey,
+            recipientPrivateKey: patientKeyPair.privateKey,
+            recipientAddress: signerAddress,
+            contentHash: document.contentHash,
+          })
+          const doctorWrappedKey = await wrapKey({
+            dek,
+            recipientPublicKey: doctorPublicKey,
+            recipientAddress: normalizedDoctorAddress,
+            contentHash: document.contentHash,
+          })
+          await shareDocumentKey({
+            token: session.token,
+            recordId: document.recordId,
+            grantId,
+            wrappedKey: doctorWrappedKey,
+          })
+          sharedRecordIds.push(document.recordId)
+        } catch (error) {
+          failedShares.push({
+            recordId: document.recordId,
+            message: error.message || 'Falha ao compartilhar esta chave.',
+          })
+        } finally {
+          dek?.fill(0)
+        }
+      }
+
+      if (failedShares.length > 0) {
+        const failures = failedShares
+          .map(({ recordId, message }) => `#${recordId}: ${message}`)
+          .join('; ')
+        setNotice(
+          `Autorização #${grantId.toString()} registrada, mas ${sharedRecordIds.length} de ${documentsToShare.length} chaves foram compartilhadas. O grant permanece ativo. Falhas: ${failures}`,
+        )
+      } else if (documentsToShare.length > 0) {
+        setNotice(
+          `Autorização #${grantId.toString()} registrada e ${sharedRecordIds.length} chave(s) de documento compartilhada(s) com segurança. Transação: ${tx.hash}`,
+        )
+      } else if (selectedPermissions.read) {
+        setNotice(
+          `Autorização #${grantId.toString()} registrada. Não há documentos cifrados anteriores nas categorias selecionadas. Transação: ${tx.hash}`,
+        )
+      } else {
+        setNotice(
+          `Autorização #${grantId.toString()} registrada. Transação: ${tx.hash}`,
+        )
+      }
     } catch (error) {
       setNotice('')
       setFormError(getGrantErrorMessage(error, grants?.interface))
     } finally {
+      patientKeyPair?.privateKey.fill(0)
+      patientKeyPair?.publicKey.fill(0)
+      patientPublicKey?.fill(0)
+      doctorPublicKey?.fill(0)
       setIsSubmitting(false)
     }
   }
@@ -378,9 +521,11 @@ function PatientShareHistoryPage() {
               <path d="M12 3 20 6v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3Z" />
             </svg>
             <span>
-              A permissão será registrada na blockchain. O acesso ao conteúdo
-              criptografado depende também do compartilhamento da chave do
-              documento, que ainda será integrado.
+              Ao permitir leitura, será solicitada uma assinatura sem custo
+              para reembrulhar no navegador as chaves dos documentos existentes
+              para o médico autorizado. O servidor recebe apenas chaves e
+              arquivos cifrados. Revogar o grant bloqueia novos downloads, mas
+              não apaga cópias já obtidas.
             </span>
           </div>
 
