@@ -13,6 +13,7 @@ import PatientHistoryPage from './pages/PatientHistoryPage.jsx'
 import PatientRecordDetailPage from './pages/PatientRecordDetailPage.jsx'
 import PatientShareHistoryPage from './pages/PatientShareHistoryPage.jsx'
 import SignupPage from './pages/SignupPage.jsx'
+import AdminPage from './pages/AdminPage.jsx'
 import ProtectedRoute, { ProfileRedirect } from './components/ProtectedRoute.jsx'
 
 function App() {
@@ -21,6 +22,14 @@ function App() {
       <Route path="/" element={<ProfileRedirect />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/cadastro" element={<SignupPage />} />
+      <Route
+        path="/admin"
+        element={
+          <ProtectedRoute allowedRole="admin">
+            <AdminPage />
+          </ProtectedRoute>
+        }
+      />
       <Route
         path="/laboratorio"
         element={

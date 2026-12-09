@@ -181,7 +181,7 @@ export function createApp({
       res.status(400).json({ error: 'Carteira, nonce e assinatura são obrigatórios.' })
       return
     }
-    if (!roleMap[requestedRole]) {
+    if (requestedRole !== 'admin' && !roleMap[requestedRole]) {
       res.status(400).json({ error: 'Perfil inválido.' })
       return
     }
@@ -210,6 +210,35 @@ export function createApp({
       const signer = verifyMessage(nonceRow.message, signature)
       if (signer.toLowerCase() !== address) {
         res.status(401).json({ error: 'A assinatura não pertence à carteira informada.' })
+        return
+      }
+
+      if (requestedRole === 'admin') {
+        const owner = await registry.owner()
+        if (owner.toLowerCase() !== address) {
+          res.status(403).json({ error: 'Esta carteira não é a conta administradora.' })
+          return
+        }
+
+        db.prepare('UPDATE nonces SET used_at = ? WHERE nonce = ?')
+          .run(Math.floor(now() / 1000), nonce)
+
+        const token = crypto.randomBytes(32).toString('hex')
+        sessions.set(token, {
+          token,
+          address,
+          role: 'admin',
+          expiresAt: now() + sessionTtlMs,
+        })
+
+        res.json({
+          token,
+          address,
+          role: 'admin',
+          identityStatus: 'validated',
+          name: 'Administrador',
+          expiresAt: sessions.get(token).expiresAt,
+        })
         return
       }
 
@@ -272,6 +301,23 @@ export function createApp({
     }
 
     try {
+      if (req.auth.role === 'admin') {
+        const owner = await registry.owner()
+        if (owner.toLowerCase() !== req.auth.address) {
+          sessions.delete(req.auth.token)
+          res.status(403).json({ error: 'A conta administradora foi alterada.' })
+          return
+        }
+        res.json({
+          address: req.auth.address,
+          role: 'admin',
+          name: 'Administrador',
+          identityStatus: 'validated',
+          expiresAt: req.auth.expiresAt,
+        })
+        return
+      }
+
       const identity = await registry.getIdentity(req.auth.address)
       if (
         identity.registeredAt === 0n ||
@@ -777,6 +823,47 @@ export function createApp({
       name: payload.name,
       email: payload.email,
     })
+  })
+
+  app.get('/api/users/pending', requireSession, requireRoles('admin'), async (req, res) => {
+    if (!registry) {
+      res.status(503).json({ error: 'A blockchain local não está configurada.' })
+      return
+    }
+
+    try {
+      const owner = await registry.owner()
+      if (owner.toLowerCase() !== req.auth.address) {
+        sessions.delete(req.auth.token)
+        res.status(403).json({ error: 'A conta administradora foi alterada.' })
+        return
+      }
+    } catch {
+      res.status(502).json({ error: 'Não foi possível validar a conta administradora.' })
+      return
+    }
+
+    const users = db.prepare(`
+      SELECT address, role, name, email, cpf, cnpj, crm, specialty, created_at
+      FROM users
+      WHERE role IN ('doctor', 'lab')
+      ORDER BY created_at DESC
+    `).all()
+
+    const pending = []
+    for (const user of users) {
+      try {
+        const identity = await registry.getIdentity(user.address)
+        if (identity.registeredAt !== 0n && identity.status === 1n) {
+          pending.push(user)
+        }
+      } catch {
+        res.status(502).json({ error: 'Não foi possível consultar os cadastros pendentes.' })
+        return
+      }
+    }
+
+    res.json({ users: pending })
   })
 
   app.get('/api/users/:address', requireSession, (req, res) => {

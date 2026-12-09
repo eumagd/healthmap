@@ -14,6 +14,7 @@ function initials(name = '') {
 }
 
 function profileDetail(session) {
+  if (session.role === 'admin') return 'Administrador'
   if (session.role === 'doctor' && session.crm) return `CRM ${session.crm}`
   if (session.role === 'lab' && session.cnpj) return `CNPJ ${session.cnpj}`
   if (session.role === 'patient') return 'Paciente'

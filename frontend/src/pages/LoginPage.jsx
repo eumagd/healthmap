@@ -9,6 +9,7 @@ const profiles = [
   { id: 'patient', label: 'Paciente' },
   { id: 'laboratory', label: 'Laboratório' },
   { id: 'doctor', label: 'Médico' },
+  { id: 'admin', label: 'Admin' },
 ]
 
 function LoginPage() {
@@ -71,6 +72,7 @@ function LoginPage() {
         patient: '/paciente',
         doctor: '/medico',
         lab: '/laboratorio',
+        admin: '/admin',
       }
       navigate(destinations[session.role], { replace: true })
     } catch (error) {

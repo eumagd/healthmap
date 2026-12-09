@@ -227,6 +227,73 @@ test('nonce autentica assinatura e cria sessao de perfil', async () => {
   }
 })
 
+test('admin autentica pelo owner e lista apenas profissionais pendentes', async () => {
+  const db = openMemoryDatabase()
+  const owner = Wallet.createRandom()
+  const stranger = Wallet.createRandom()
+  const doctor = Wallet.createRandom()
+
+  db.prepare(`
+    INSERT INTO users (address, role, name, email, cpf, crm, specialty)
+    VALUES (?, 'doctor', 'Médica Pendente', 'medica@example.com', '52998224725', '12345-AL', 'Cardiologia')
+  `).run(doctor.address.toLowerCase())
+
+  const app = createApp({
+    db,
+    registry: {
+      owner: async () => owner.address,
+      getIdentity: async (address) => address.toLowerCase() === doctor.address.toLowerCase()
+        ? { registeredAt: 100n, status: 1n, role: 2n }
+        : { registeredAt: 0n, status: 0n, role: 0n },
+    },
+  })
+  const server = app.listen(0)
+  await new Promise((resolve) => server.once('listening', resolve))
+  const port = server.address().port
+
+  async function loginAs(wallet, role) {
+    const address = wallet.address.toLowerCase()
+    const nonceResponse = await fetch(`http://127.0.0.1:${port}/api/auth/nonce`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address }),
+    })
+    const nonceData = await nonceResponse.json()
+    const signature = await wallet.signMessage(nonceData.message)
+    const response = await fetch(`http://127.0.0.1:${port}/api/auth/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        address,
+        nonce: nonceData.nonce,
+        signature,
+        role,
+      }),
+    })
+    return response
+  }
+
+  try {
+    const adminResponse = await loginAs(owner, 'admin')
+    assert.equal(adminResponse.status, 200)
+    const adminSession = await adminResponse.json()
+
+    const pendingResponse = await fetch(`http://127.0.0.1:${port}/api/users/pending`, {
+      headers: { Authorization: `Bearer ${adminSession.token}` },
+    })
+    assert.equal(pendingResponse.status, 200)
+    const pending = await pendingResponse.json()
+    assert.equal(pending.users.length, 1)
+    assert.equal(pending.users[0].address, doctor.address.toLowerCase())
+
+    const strangerResponse = await loginAs(stranger, 'admin')
+    assert.equal(strangerResponse.status, 403)
+  } finally {
+    await new Promise((resolve) => server.close(resolve))
+    db.close()
+  }
+})
+
 test('permite que medico pendente autentique e informa seu status no perfil', async () => {
   const db = openMemoryDatabase()
   const wallet = Wallet.createRandom()

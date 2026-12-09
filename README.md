@@ -4,27 +4,32 @@ Aplicação acadêmica baseada em blockchain para registrar e gerenciar históri
 
 ## Estado atual
 
-O cadastro e o login por carteira estão integrados à API e ao contrato `HealthRegistry`. As demais telas de paciente, médico e laboratório ainda usam dados demonstrativos; o fluxo completo de documentos, compartilhamento e auditoria não está integrado.
+O cadastro e o login por carteira estão integrados à API e ao contrato `HealthRegistry`; a validação administrativa e o envio de exames cifrados também têm integração inicial. As páginas de paciente e médico e os painéis ainda usam dados demonstrativos. O fluxo ponta a ponta de autorização, leitura e auditoria continua pendente.
 
 ### Chain
 
 - Projeto Hardhat 2 em `chain/`, CommonJS, Solidity `0.8.20`, rede local com chainId `31337`.
 - Há quatro contratos: `HealthRegistry`, `MedicalRecords`, `AccessGrants` e `AuditLog`.
-- Os testes em `chain/test/` cobrem `HealthRegistry`, `MedicalRecords` e `AccessGrants`; não há um arquivo de teste dedicado a `AuditLog`.
+- Os testes em `chain/test/` cobrem os quatro contratos. Ainda falta validar o fluxo ponta a ponta da demo.
 - `chain/scripts/deploy.js` implanta os quatro contratos e exporta artefatos e endereços para `frontend/src/contracts/` e `backend/src/chain/`.
+- Ainda não há script `seed` para preparar João, Ana e o laboratório após o deploy.
 
 ### Backend
 
-- API Express em ESM, com SQLite (`better-sqlite3`) e ethers v6. O backend implementa validação/cadastro em `/api/users` e login por assinatura em `/api/auth`.
-- Os testes usam `node:test` e cobrem validações de cadastro, nonce/assinatura, sessão e integração com a identidade on-chain usando dependências simuladas.
+- API Express em ESM, com SQLite (`better-sqlite3`), armazenamento local de blobs e ethers v6. Implementa login por assinatura (`/api/auth`), validação e cadastro (`/api/users`), listagem de profissionais pendentes (`/api/users/pending`) e upload/confirmação de documentos (`/api/documents`).
+- No upload, o backend confere o hash do blob cifrado, valida paciente e remetente na blockchain, e só confirma o documento depois de conferir o registro on-chain e guardar a chave embrulhada. Ainda não estão implementados os endpoints de leitura de documentos, grants ou auditoria.
+- Os testes usam `node:test` e cobrem cadastro, autenticação, sessões, administração, upload, confirmação e storage local, com dependências simuladas quando aplicável.
 - A sessão é um token aleatório armazenado em memória pela API; reiniciar o processo invalida as sessões. JWT está previsto para o Dia 4.
 - A API usa a porta `3001` por padrão, configurável com `PORT`. O CORS aceita apenas `FRONTEND_ORIGIN`, cujo padrão é `http://localhost:5173`.
+- SQLite e armazenamento em disco local são soluções provisórias para o MVP; devem poder ser substituídos antes de produção.
 
 ### Frontend
 
-- Aplicação React/Vite. Login por assinatura e cadastro estão integrados à API e, no cadastro, ao contrato `HealthRegistry`.
+- Aplicação React/Vite. Login por assinatura está integrado à API; o cadastro valida os dados pela API e registra a identidade no contrato `HealthRegistry`, derivando a chave pública X25519 no navegador.
+- A rota `/admin` permite ao deployer autenticar, consultar profissionais pendentes e validá-los no contrato.
+- O formulário de novo exame do laboratório já cifra o arquivo no navegador, envia o blob cifrado ao backend, registra hash e referência na blockchain e confirma o upload na API. Tipo, data e observações do exame também ficam no blob cifrado.
+- Os painéis e fluxos de histórico, compartilhamento, consulta/correção médica e auditoria ainda usam dados demonstrativos de `frontend/src/data/`; ainda não estão integrados à API ou aos contratos.
 - No cadastro, a chave pública de criptografia é X25519 e é derivada de uma assinatura da carteira; não é um hash do endereço.
-- As demais telas ainda são demonstrativas e importam dados de `frontend/src/data/`; não representam o fluxo ponta a ponta de registros, concessões e auditoria.
 - As URLs da API usadas atualmente pelas telas de login/cadastro apontam para `http://localhost:3001`.
 
 #### Derivação da chave no cadastro
@@ -117,3 +122,9 @@ npm run front:build
 ```
 
 O SQLite e a sessão em memória são provisórios. A sessão atual não sobrevive ao reinício da API; o JWT está previsto para o Dia 4.
+
+## Próximos passos previstos no cronograma
+
+1. **Dia 4 — API e autorização:** implementar JWT e validação de leitura consultando os grants na blockchain (permissões, categoria, escopo, expiração e revogação); adicionar endpoints de leitura de blob/chave e de compartilhamento; integrar autorização do paciente e consulta, escrita e correção de registros pelo médico.
+2. **Dia 5 — Auditoria e fluxo ponta a ponta:** integrar histórico, revogação e auditoria às fontes reais; registrar e exibir acessos; criar os dados de demonstração e executar o roteiro completo com João, Ana e o laboratório, incluindo correção append-only.
+3. **Dia 6 — Segurança, documentação e demo:** revisar o checklist de segurança, documentar as limitações do MVP e os componentes provisórios, concluir ajustes de interface e preparar/ensaiar a demonstração.

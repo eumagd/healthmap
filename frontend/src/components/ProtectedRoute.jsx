@@ -10,6 +10,7 @@ const profileRoutes = {
   patient: '/paciente',
   doctor: '/medico',
   lab: '/laboratorio',
+  admin: '/admin',
 }
 
 export function ProfileRedirect() {
