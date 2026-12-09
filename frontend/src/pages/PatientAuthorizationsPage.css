@@ -86,6 +86,30 @@
   color: #3e505b;
 }
 
+.authorization-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #a83333;
+  font-size: 13px;
+}
+
+.authorization-error button {
+  padding: 6px 10px;
+  border: 1px solid currentColor;
+  border-radius: var(--hm-radius);
+  background: #fff;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.patient-revoke:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
 .authorization-revoke-note {
   padding: 12px 14px;
   border: 1px solid #ebcf8f;
