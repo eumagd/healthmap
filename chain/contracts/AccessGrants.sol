@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
+import "@openzeppelin/contracts/access/Ownable.sol";
 import "./HealthRegistry.sol";
-import "./MedicalRecords.sol";
+import "./HealthTypes.sol";
+import "./IMedicalRecords.sol";
 
-contract AccessGrants {
-    enum Category { Exam, Diagnosis, Prescription }
-
+contract AccessGrants is Ownable {
     uint8 public constant READ = 1;
     uint8 public constant WRITE = 2;
     uint8 private constant VALID_CATEGORIES_MASK = 7;
     uint8 private constant VALID_PERMISSIONS_MASK = READ | WRITE;
+    uint64 public constant MAX_GRANT_DURATION = 365 days;
 
     struct Grant {
         uint256 id;
@@ -24,7 +25,7 @@ contract AccessGrants {
     }
 
     HealthRegistry public immutable healthRegistry;
-    MedicalRecords public immutable medicalRecords;
+    IMedicalRecords public medicalRecords;
 
     mapping(uint256 => Grant) private grants;
     mapping(uint256 => uint256[]) private grantRecordIds;
@@ -44,6 +45,8 @@ contract AccessGrants {
     event AccessRevoked(uint256 indexed grantId, address indexed patient);
 
     error InvalidRegistry();
+    error InvalidMedicalRecords();
+    error MedicalRecordsAlreadySet();
     error InvalidPatient();
     error InvalidGrantee();
     error InvalidCategories();
@@ -55,15 +58,15 @@ contract AccessGrants {
     error UnauthorizedRevocation();
     error GrantAlreadyRevoked();
 
-    constructor(address registryAddress, address recordsAddress) {
-        if (
-            registryAddress.code.length == 0
-            || recordsAddress.code.length == 0
-        ) {
-            revert InvalidRegistry();
-        }
+    constructor(address registryAddress) Ownable(msg.sender) {
+        if (registryAddress.code.length == 0) revert InvalidRegistry();
         healthRegistry = HealthRegistry(registryAddress);
-        medicalRecords = MedicalRecords(recordsAddress);
+    }
+
+    function setMedicalRecords(address recordsAddress) external onlyOwner {
+        if (medicalRecords != IMedicalRecords(address(0))) revert MedicalRecordsAlreadySet();
+        if (recordsAddress.code.length == 0) revert InvalidMedicalRecords();
+        medicalRecords = IMedicalRecords(recordsAddress);
     }
 
     function grantAccess(
@@ -76,10 +79,7 @@ contract AccessGrants {
         if (!healthRegistry.isValidated(msg.sender, HealthRegistry.Role.Patient)) {
             revert InvalidPatient();
         }
-        if (
-            !healthRegistry.isValidated(grantee, HealthRegistry.Role.Doctor)
-            && !healthRegistry.isValidated(grantee, HealthRegistry.Role.Lab)
-        ) {
+        if (!healthRegistry.isValidated(grantee, HealthRegistry.Role.Doctor)) {
             revert InvalidGrantee();
         }
         if (
@@ -94,7 +94,12 @@ contract AccessGrants {
         ) {
             revert InvalidPermissions();
         }
-        if (expiresAt <= block.timestamp) revert InvalidExpiration();
+        if (
+            expiresAt <= block.timestamp
+            || expiresAt > block.timestamp + MAX_GRANT_DURATION
+        ) {
+            revert InvalidExpiration();
+        }
 
         uint256 grantId = ++_grantCount;
         grants[grantId] = Grant({
@@ -113,7 +118,7 @@ contract AccessGrants {
             uint256 recordId = recordIds[i];
             if (grantRecordScope[grantId][recordId]) revert DuplicateRecordId();
 
-            MedicalRecords.Record memory record = medicalRecords.getRecord(recordId);
+            IMedicalRecords.Record memory record = medicalRecords.getRecord(recordId);
             uint8 recordCategoryBit = uint8(1 << uint8(record.category));
             if (
                 record.id != recordId
@@ -168,7 +173,7 @@ contract AccessGrants {
         uint256 grantId,
         address grantee,
         uint256 recordId,
-        Category category,
+        HealthTypes.Category category,
         uint8 permission
     ) external view returns (bool) {
         Grant memory grant = grants[grantId];
@@ -176,18 +181,16 @@ contract AccessGrants {
             !isGrantActive(grantId)
             || grant.grantee != grantee
             || !_hasValidatedParticipants(grant.patient, grantee)
-            || permission == 0
-            || (grant.permissions & permission) != permission
-            || !_includesCategory(grant.categoriesMask, category)
+            || !_hasPermission(grant, category, permission)
         ) {
             return false;
         }
 
-        MedicalRecords.Record memory record = medicalRecords.getRecord(recordId);
+        IMedicalRecords.Record memory record = medicalRecords.getRecord(recordId);
         if (
             record.id != recordId
             || record.patient != grant.patient
-            || uint8(record.category) != uint8(category)
+            || record.category != category
         ) {
             return false;
         }
@@ -198,12 +201,13 @@ contract AccessGrants {
     function hasPermission(
         address patient,
         address grantee,
-        Category category,
+        HealthTypes.Category category,
         uint8 permission
     ) external view returns (bool) {
         if (
             permission == 0
             || (permission & ~VALID_PERMISSIONS_MASK) != 0
+            || !_hasValidatedParticipants(patient, grantee)
         ) {
             return false;
         }
@@ -214,30 +218,37 @@ contract AccessGrants {
             if (
                 grant.grantee == grantee
                 && isGrantActive(grant.id)
-                && _hasValidatedParticipants(patient, grantee)
-                && (grant.permissions & permission) == permission
-                && _includesCategory(grant.categoriesMask, category)
+                && _hasPermission(grant, category, permission)
             ) {
-                if (grantRecordIds[grant.id].length == 0) return true;
-                for (uint256 j = 0; j < grantRecordIds[grant.id].length; j++) {
-                    MedicalRecords.Record memory record =
-                        medicalRecords.getRecord(grantRecordIds[grant.id][j]);
-                    if (uint8(record.category) == uint8(category)) return true;
-                }
+                return true;
             }
         }
         return false;
     }
 
-    function _includesCategory(uint8 categoriesMask, Category category) private pure returns (bool) {
+    function _hasPermission(
+        Grant memory grant,
+        HealthTypes.Category category,
+        uint8 permission
+    ) private pure returns (bool) {
+        return permission != 0
+            && (permission & ~VALID_PERMISSIONS_MASK) == 0
+            && (grant.permissions & permission) == permission
+            && _includesCategory(grant.categoriesMask, category);
+    }
+
+    function _includesCategory(
+        uint8 categoriesMask,
+        HealthTypes.Category category
+    ) private pure returns (bool) {
         return (categoriesMask & uint8(1 << uint8(category))) != 0;
     }
 
-    function _hasValidatedParticipants(address patient, address grantee) private view returns (bool) {
+    function _hasValidatedParticipants(
+        address patient,
+        address grantee
+    ) private view returns (bool) {
         return healthRegistry.isValidated(patient, HealthRegistry.Role.Patient)
-            && (
-                healthRegistry.isValidated(grantee, HealthRegistry.Role.Doctor)
-                || healthRegistry.isValidated(grantee, HealthRegistry.Role.Lab)
-            );
+            && healthRegistry.isValidated(grantee, HealthRegistry.Role.Doctor);
     }
 }

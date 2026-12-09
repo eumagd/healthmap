@@ -21,51 +21,71 @@ describe("AccessGrants", function () {
   };
 
   async function deployContracts() {
-    const [owner, patient, anotherPatient, doctor, lab, stranger] =
+    const [owner, patient, anotherPatient, doctor, lab, stranger, pendingDoctor] =
       await ethers.getSigners();
     const Registry = await ethers.getContractFactory("HealthRegistry");
     const registry = await Registry.deploy();
     await registry.waitForDeployment();
 
-    const Records = await ethers.getContractFactory("MedicalRecords");
-    const records = await Records.deploy(await registry.getAddress());
-    await records.waitForDeployment();
-
     const Grants = await ethers.getContractFactory("AccessGrants");
-    const grants = await Grants.deploy(
-      await registry.getAddress(),
-      await records.getAddress(),
-    );
+    const grants = await Grants.deploy(await registry.getAddress());
     await grants.waitForDeployment();
+
+    const Records = await ethers.getContractFactory("MedicalRecords");
+    const records = await Records.deploy(
+      await registry.getAddress(),
+      await grants.getAddress(),
+    );
+    await records.waitForDeployment();
+    await grants.setMedicalRecords(await records.getAddress());
 
     const publicKey = ethers.zeroPadValue("0x10", 32);
     await registry.connect(patient).register(RegistryRole.Patient, publicKey);
     await registry.connect(anotherPatient).register(RegistryRole.Patient, publicKey);
     await registry.connect(doctor).register(RegistryRole.Doctor, publicKey);
     await registry.connect(lab).register(RegistryRole.Lab, publicKey);
+    await registry.connect(pendingDoctor).register(RegistryRole.Doctor, publicKey);
     await registry.connect(owner).validate(doctor.address);
     await registry.connect(owner).validate(lab.address);
 
-    await records.connect(doctor).addRecord(
+    await records.connect(lab).addRecord(
       patient.address,
       Category.Exam,
       ethers.keccak256(ethers.toUtf8Bytes("exame-1")),
-      "ipfs://exame-1",
+      "local:exame-1",
+    );
+    await grants.connect(patient).grantAccess(
+      doctor.address,
+      1 << Category.Diagnosis,
+      Permission.Write,
+      BigInt((await time.latest()) + 3600),
+      [],
     );
     await records.connect(doctor).addRecord(
       patient.address,
       Category.Diagnosis,
       ethers.keccak256(ethers.toUtf8Bytes("diagnostico-1")),
-      "ipfs://diagnostico-1",
+      "local:diagnostico-1",
     );
-    await records.connect(doctor).addRecord(
+    await records.connect(lab).addRecord(
       anotherPatient.address,
       Category.Exam,
       ethers.keccak256(ethers.toUtf8Bytes("exame-outro-paciente")),
-      "ipfs://exame-outro-paciente",
+      "local:exame-outro-paciente",
     );
 
-    return { registry, records, grants, owner, patient, anotherPatient, doctor, lab, stranger };
+    return {
+      registry,
+      records,
+      grants,
+      owner,
+      patient,
+      anotherPatient,
+      doctor,
+      lab,
+      stranger,
+      pendingDoctor,
+    };
   }
 
   async function futureExpiration() {
@@ -87,21 +107,20 @@ describe("AccessGrants", function () {
       ),
     )
       .to.emit(grants, "AccessGranted")
-      .withArgs(1, patient.address, doctor.address, categoriesMask, Permission.Read, expiresAt);
+      .withArgs(2, patient.address, doctor.address, categoriesMask, Permission.Read, expiresAt);
 
-    const grant = await grants.getGrant(1);
-    expect(grant.id).to.equal(1);
+    const grant = await grants.getGrant(2);
     expect(grant.patient).to.equal(patient.address);
     expect(grant.grantee).to.equal(doctor.address);
     expect(grant.categoriesMask).to.equal(categoriesMask);
     expect(grant.permissions).to.equal(Permission.Read);
     expect(grant.expiresAt).to.equal(expiresAt);
     expect(grant.revoked).to.equal(false);
-    expect(await grants.isGrantActive(1)).to.equal(true);
+    expect(await grants.isGrantActive(2)).to.equal(true);
   });
 
-  it("valida acesso por beneficiario, categoria, registro e permissao", async function () {
-    const { registry, grants, owner, patient, doctor, lab } = await deployContracts();
+  it("valida beneficiario, categoria, registro, permissão e status atualizado on-chain", async function () {
+    const { registry, grants, owner, patient, doctor } = await deployContracts();
     const expiresAt = await futureExpiration();
     const examMask = 1 << Category.Exam;
 
@@ -113,26 +132,17 @@ describe("AccessGrants", function () {
       [],
     );
 
-    expect(await grants.checkAccess(1, doctor.address, 1, Category.Exam, Permission.Read)).to.equal(true);
-    expect(await grants.checkAccess(1, doctor.address, 1, Category.Exam, Permission.Write)).to.equal(true);
-    expect(await grants.checkAccess(1, lab.address, 1, Category.Exam, Permission.Read)).to.equal(false);
-    expect(await grants.checkAccess(1, doctor.address, 2, Category.Diagnosis, Permission.Read)).to.equal(false);
+    expect(await grants.checkAccess(2, doctor.address, 1, Category.Exam, Permission.Read)).to.equal(true);
+    expect(await grants.checkAccess(2, doctor.address, 1, Category.Exam, Permission.Write)).to.equal(true);
+    expect(await grants.checkAccess(2, (await ethers.getSigners())[4].address, 1, Category.Exam, Permission.Read)).to.equal(false);
+    expect(await grants.checkAccess(2, doctor.address, 2, Category.Diagnosis, Permission.Read)).to.equal(false);
     expect(await grants.hasPermission(patient.address, doctor.address, Category.Exam, Permission.Read)).to.equal(true);
     expect(await grants.hasPermission(patient.address, doctor.address, Category.Diagnosis, Permission.Read)).to.equal(false);
     expect(await grants.hasPermission(patient.address, doctor.address, Category.Exam, 0)).to.equal(false);
 
     await registry.connect(owner).suspend(doctor.address);
-    expect(await grants.checkAccess(1, doctor.address, 1, Category.Exam, Permission.Read)).to.equal(false);
+    expect(await grants.checkAccess(2, doctor.address, 1, Category.Exam, Permission.Read)).to.equal(false);
     expect(await grants.hasPermission(patient.address, doctor.address, Category.Exam, Permission.Read)).to.equal(false);
-
-    await grants.connect(patient).grantAccess(
-      lab.address,
-      1 << Category.Exam,
-      Permission.Read,
-      await futureExpiration(),
-      [],
-    );
-    expect(await grants.checkAccess(2, lab.address, 1, Category.Exam, Permission.Read)).to.equal(true);
   });
 
   it("limita concessao a registros selecionados do paciente e categoria", async function () {
@@ -147,9 +157,9 @@ describe("AccessGrants", function () {
       [1],
     );
 
-    expect(await grants.getGrantRecordIds(1)).to.deep.equal([1n]);
-    expect(await grants.checkAccess(1, doctor.address, 1, Category.Exam, Permission.Read)).to.equal(true);
-    expect(await grants.checkAccess(1, doctor.address, 2, Category.Diagnosis, Permission.Read)).to.equal(false);
+    expect(await grants.getGrantRecordIds(2)).to.deep.equal([1n]);
+    expect(await grants.checkAccess(2, doctor.address, 1, Category.Exam, Permission.Read)).to.equal(true);
+    expect(await grants.checkAccess(2, doctor.address, 2, Category.Diagnosis, Permission.Read)).to.equal(false);
 
     await expect(
       grants.connect(patient).grantAccess(
@@ -160,7 +170,6 @@ describe("AccessGrants", function () {
         [3],
       ),
     ).to.be.revertedWithCustomError(grants, "InvalidRecordScope");
-
     await expect(
       grants.connect(patient).grantAccess(
         doctor.address,
@@ -170,7 +179,6 @@ describe("AccessGrants", function () {
         [2],
       ),
     ).to.be.revertedWithCustomError(grants, "InvalidRecordScope");
-
     await expect(
       grants.connect(patient).grantAccess(
         doctor.address,
@@ -180,7 +188,6 @@ describe("AccessGrants", function () {
         [1, 1],
       ),
     ).to.be.revertedWithCustomError(grants, "DuplicateRecordId");
-
     await expect(
       grants.connect(anotherPatient).grantAccess(
         doctor.address,
@@ -192,8 +199,8 @@ describe("AccessGrants", function () {
     ).to.be.revertedWithCustomError(grants, "InvalidRecordScope");
   });
 
-  it("restringe criacao e revogacao a identidades autorizadas e ao paciente", async function () {
-    const { grants, patient, doctor, stranger } = await deployContracts();
+  it("restringe concessoes a paciente validado e medico validado", async function () {
+    const { grants, patient, doctor, lab, stranger, pendingDoctor } = await deployContracts();
     const expiresAt = await futureExpiration();
 
     await expect(
@@ -205,43 +212,54 @@ describe("AccessGrants", function () {
         [],
       ),
     ).to.be.revertedWithCustomError(grants, "InvalidPatient");
-
     await expect(
       grants.connect(patient).grantAccess(
-        stranger.address,
+        lab.address,
         1 << Category.Exam,
         Permission.Read,
         expiresAt,
         [],
       ),
     ).to.be.revertedWithCustomError(grants, "InvalidGrantee");
+    await expect(
+      grants.connect(patient).grantAccess(
+        pendingDoctor.address,
+        1 << Category.Exam,
+        Permission.Read,
+        expiresAt,
+        [],
+      ),
+    ).to.be.revertedWithCustomError(grants, "InvalidGrantee");
+  });
 
+  it("revoga apenas pelo paciente e bloqueia consultas após revogação", async function () {
+    const { grants, patient, doctor } = await deployContracts();
     await grants.connect(patient).grantAccess(
       doctor.address,
       1 << Category.Exam,
       Permission.Read,
-      expiresAt,
+      await futureExpiration(),
       [],
     );
 
     await expect(
-      grants.connect(doctor).revokeAccess(1),
+      grants.connect(doctor).revokeAccess(2),
     ).to.be.revertedWithCustomError(grants, "UnauthorizedRevocation");
-
     await expect(
-      grants.connect(patient).revokeAccess(1),
+      grants.connect(patient).revokeAccess(2),
     )
       .to.emit(grants, "AccessRevoked")
-      .withArgs(1, patient.address);
+      .withArgs(2, patient.address);
 
-    expect(await grants.isGrantActive(1)).to.equal(false);
-    expect(await grants.checkAccess(1, doctor.address, 1, Category.Exam, Permission.Read)).to.equal(false);
+    expect(await grants.isGrantActive(2)).to.equal(false);
+    expect(await grants.checkAccess(2, doctor.address, 1, Category.Exam, Permission.Read)).to.equal(false);
+    expect(await grants.hasPermission(patient.address, doctor.address, Category.Exam, Permission.Read)).to.equal(false);
     await expect(
-      grants.connect(patient).revokeAccess(1),
+      grants.connect(patient).revokeAccess(2),
     ).to.be.revertedWithCustomError(grants, "GrantAlreadyRevoked");
   });
 
-  it("rejeita mascaras, permissoes e prazos invalidos e expira concessoes", async function () {
+  it("rejeita máscaras, permissões e expirações inválidas ou além de 365 dias", async function () {
     const { grants, patient, doctor } = await deployContracts();
     const expiresAt = await futureExpiration();
 
@@ -252,37 +270,69 @@ describe("AccessGrants", function () {
       grants.connect(patient).grantAccess(doctor.address, 8, Permission.Read, expiresAt, []),
     ).to.be.revertedWithCustomError(grants, "InvalidCategories");
     await expect(
-      grants.connect(patient).grantAccess(doctor.address, 1, 0, expiresAt, []),
+      grants.connect(patient).grantAccess(doctor.address, 1, 0, Permission.Read, []),
     ).to.be.revertedWithCustomError(grants, "InvalidPermissions");
     await expect(
       grants.connect(patient).grantAccess(doctor.address, 1, 4, expiresAt, []),
     ).to.be.revertedWithCustomError(grants, "InvalidPermissions");
     await expect(
-      grants.connect(patient).grantAccess(doctor.address, 1, Permission.Read, BigInt(await time.latest()), []),
+      grants.connect(patient).grantAccess(
+        doctor.address,
+        1,
+        Permission.Read,
+        BigInt(await time.latest()),
+        [],
+      ),
+    ).to.be.revertedWithCustomError(grants, "InvalidExpiration");
+    await expect(
+      grants.connect(patient).grantAccess(
+        doctor.address,
+        1,
+        Permission.Read,
+        BigInt((await time.latest()) + 365 * 24 * 60 * 60 + 2),
+        [],
+      ),
     ).to.be.revertedWithCustomError(grants, "InvalidExpiration");
 
     await grants.connect(patient).grantAccess(
       doctor.address,
-      1,
+      1 << Category.Exam,
       Permission.Read,
       expiresAt,
       [],
     );
     await time.increaseTo(expiresAt);
-
-    expect(await grants.isGrantActive(1)).to.equal(false);
-    expect(await grants.checkAccess(1, doctor.address, 1, Category.Exam, Permission.Read)).to.equal(false);
+    expect(await grants.isGrantActive(2)).to.equal(false);
+    expect(await grants.checkAccess(2, doctor.address, 1, Category.Exam, Permission.Read)).to.equal(false);
+    expect(await grants.hasPermission(patient.address, doctor.address, Category.Exam, Permission.Read)).to.equal(false);
   });
 
-  it("rejeita enderecos de contratos invalidos no construtor", async function () {
+  it("valida endereço do registry e configuração única de MedicalRecords", async function () {
     const Grants = await ethers.getContractFactory("AccessGrants");
+    const Records = await ethers.getContractFactory("MedicalRecords");
     const [owner] = await ethers.getSigners();
 
     await expect(
-      Grants.deploy(ethers.ZeroAddress, ethers.ZeroAddress),
+      Grants.deploy(ethers.ZeroAddress),
     ).to.be.revertedWithCustomError(Grants, "InvalidRegistry");
     await expect(
-      Grants.deploy(owner.address, owner.address),
+      Grants.deploy(owner.address),
     ).to.be.revertedWithCustomError(Grants, "InvalidRegistry");
+
+    const Registry = await ethers.getContractFactory("HealthRegistry");
+    const registry = await Registry.deploy();
+    await registry.waitForDeployment();
+    const grants = await Grants.deploy(await registry.getAddress());
+    await grants.waitForDeployment();
+
+    await expect(
+      grants.setMedicalRecords(owner.address),
+    ).to.be.revertedWithCustomError(grants, "InvalidMedicalRecords");
+    const records = await Records.deploy(await registry.getAddress(), await grants.getAddress());
+    await records.waitForDeployment();
+    await grants.setMedicalRecords(await records.getAddress());
+    await expect(
+      grants.setMedicalRecords(await records.getAddress()),
+    ).to.be.revertedWithCustomError(grants, "MedicalRecordsAlreadySet");
   });
 });

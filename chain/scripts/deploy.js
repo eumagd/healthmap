@@ -42,18 +42,20 @@ async function main() {
   await registry.waitForDeployment();
   addresses.HealthRegistry = await registry.getAddress();
 
+  const grantsFactory = await hre.ethers.getContractFactory("AccessGrants");
+  const grants = await grantsFactory.deploy(addresses.HealthRegistry);
+  await grants.waitForDeployment();
+  addresses.AccessGrants = await grants.getAddress();
+
   const recordsFactory = await hre.ethers.getContractFactory("MedicalRecords");
-  const records = await recordsFactory.deploy(addresses.HealthRegistry);
+  const records = await recordsFactory.deploy(
+    addresses.HealthRegistry,
+    addresses.AccessGrants
+  );
   await records.waitForDeployment();
   addresses.MedicalRecords = await records.getAddress();
 
-  const grantsFactory = await hre.ethers.getContractFactory("AccessGrants");
-  const grants = await grantsFactory.deploy(
-    addresses.HealthRegistry,
-    addresses.MedicalRecords
-  );
-  await grants.waitForDeployment();
-  addresses.AccessGrants = await grants.getAddress();
+  await grants.setMedicalRecords(addresses.MedicalRecords);
 
   for (const contractName of ["AuditLog"]) {
     const contractFactory = await hre.ethers.getContractFactory(contractName);
