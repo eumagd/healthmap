@@ -2,64 +2,43 @@
 
 Aplicação acadêmica baseada em blockchain para registrar e gerenciar históricos médicos. A proposta é preservar a integridade dos registros e permitir que pacientes controlem o compartilhamento de suas informações com profissionais autorizados.
 
-> **Estado atual:** O cadastro e o login por carteira estão integrados ao backend e ao `HealthRegistry`. Os contratos de registros médicos com hash estão implementados. As demais áreas ainda contêm dados demonstrativos até serem integradas aos serviços posteriores.
+## Estado atual
 
-## Situação por camada
+O cadastro e o login por carteira estão integrados à API e ao contrato `HealthRegistry`; a validação administrativa e o envio de exames cifrados também têm integração inicial. As páginas de paciente e médico e os painéis ainda usam dados demonstrativos. O fluxo ponta a ponta de autorização, leitura e auditoria continua pendente.
 
 ### Chain
 
 - Projeto Hardhat 2 em `chain/`, CommonJS, Solidity `0.8.20`, rede local com chainId `31337`.
-- Contratos presentes: `HealthRegistry`, `MedicalRecords`, `AccessGrants` e `AuditLog`.
-- `HealthRegistry` implementa cadastro, consulta, validação e suspensão de identidades por perfil.
-- `MedicalRecords` implementa registros com hash, autoria, data, rastreabilidade e correções.
-- `AccessGrants` implementa concessões por categoria e permissão, com escopo opcional por registro, expiração e revogação pelo paciente.
-- Cada concessão recebe um `grantId` único usado como referência de autorização. Por ser dado on-chain público, ele não é um segredo nem substitui um token bearer criptográfico.
-- `AuditLog` é apenas um esqueleto: a configuração de escritores ainda não está integrada ao deploy.
-- O script `chain/scripts/deploy.js` implanta os quatro contratos e exporta artefatos e `addresses.json` para `frontend/src/contracts/` e `backend/src/chain/`.
-- A suíte da chain testa o fluxo de identidades e registros médicos básicos.
-
-Esses contratos são apenas para desenvolvimento local. Não use os esqueletos como sistema médico ou em uma rede pública.
+- Há quatro contratos: `HealthRegistry`, `MedicalRecords`, `AccessGrants` e `AuditLog`.
+- Os testes em `chain/test/` cobrem os quatro contratos. Ainda falta validar o fluxo ponta a ponta da demo.
+- `chain/scripts/deploy.js` implanta os quatro contratos e exporta artefatos e endereços para `frontend/src/contracts/` e `backend/src/chain/`.
+- Ainda não há script `seed` para preparar João, Ana e o laboratório após o deploy.
 
 ### Backend
 
-A API mínima de cadastro está em `backend/src/`. Ela usa Express, SQLite e ethers para validar a identidade registrada no `HealthRegistry`.
-
-Inicie a API em outro terminal:
-
-```powershell
-npm --prefix backend install
-npm run backend:start
-```
-
-A API ficará disponível em `http://localhost:3001`. O cadastro valida os dados em `POST /api/users/validate`, registra o usuário em `POST /api/users` e consulta por `GET /api/users/:address`.
-
-O arquivo SQLite é criado em `backend/src/db/healthmap.sqlite`. Ele está ignorado pelo Git.
-
-### Autenticação por carteira
-
-O login usa nonce e assinatura EIP-191:
-
-1. `POST /api/auth/nonce` recebe o endereço da carteira.
-2. `POST /api/auth/verify` recebe endereço, perfil, nonce e assinatura.
-3. `GET /api/auth/me` exige `Authorization: Bearer <token>` e revalida o estado/perfil na blockchain.
-4. `POST /api/auth/logout` encerra a sessão autenticada.
-
-Uma nonce expira em 10 minutos e não pode ser reutilizada. A sessão expira em 8 horas.
-Nonces expiradas ou já utilizadas são removidas quando uma nova autenticação é iniciada.
-
-### Interface de autenticação
-
-O login solicita o endereço da carteira, gera uma nonce no backend e pede a assinatura da mensagem ao usuário. Após a verificação, a interface salva a sessão e redireciona para a área correspondente:
-
-- `patient` → `/paciente`
-- `doctor` → `/medico`
-- `lab` → `/laboratorio`
-
-As rotas protegidas impedem que uma sessão use uma área exclusiva de outro perfil.
+- API Express em ESM, com SQLite (`better-sqlite3`), armazenamento local de blobs e ethers v6. Implementa login por assinatura (`/api/auth`), validação e cadastro (`/api/users`), listagem de profissionais pendentes (`/api/users/pending`) e upload/confirmação de documentos (`/api/documents`).
+- No upload, o backend confere o hash do blob cifrado, valida paciente e remetente na blockchain, e só confirma o documento depois de conferir o registro on-chain e guardar a chave embrulhada. Ainda não estão implementados os endpoints de leitura de documentos, grants ou auditoria.
+- Os testes usam `node:test` e cobrem cadastro, autenticação, sessões, administração, upload, confirmação e storage local, com dependências simuladas quando aplicável.
+- A sessão é um token aleatório armazenado em memória pela API; reiniciar o processo invalida as sessões. JWT está previsto para o Dia 4.
+- A API usa a porta `3001` por padrão, configurável com `PORT`. O CORS aceita apenas `FRONTEND_ORIGIN`, cujo padrão é `http://localhost:5173`.
+- SQLite e armazenamento em disco local são soluções provisórias para o MVP; devem poder ser substituídos antes de produção.
 
 ### Frontend
 
-O diretório `frontend/` contém a aplicação React/Vite com as telas de paciente, médico e laboratório. Os dados e ações que dependem de persistência ainda são demonstrativos e não estão conectados à blockchain ou a uma API. `frontend/src/contracts/` contém somente os artefatos exportados pelo deploy.
+- Aplicação React/Vite. Login por assinatura está integrado à API; o cadastro valida os dados pela API e registra a identidade no contrato `HealthRegistry`, derivando a chave pública X25519 no navegador.
+- A rota `/admin` permite ao deployer autenticar, consultar profissionais pendentes e validá-los no contrato.
+- O formulário de novo exame do laboratório já cifra o arquivo no navegador, envia o blob cifrado ao backend, registra hash e referência na blockchain e confirma o upload na API. Tipo, data e observações do exame também ficam no blob cifrado.
+- Os painéis e fluxos de histórico, compartilhamento, consulta/correção médica e auditoria ainda usam dados demonstrativos de `frontend/src/data/`; ainda não estão integrados à API ou aos contratos.
+- No cadastro, a chave pública de criptografia é X25519 e é derivada de uma assinatura da carteira; não é um hash do endereço.
+- As URLs da API usadas atualmente pelas telas de login/cadastro apontam para `http://localhost:3001`.
+
+#### Derivação da chave no cadastro
+
+Ao registrar uma identidade on-chain, o frontend solicita uma assinatura `personal_sign` de uma mensagem fixa que contém `HealthMap v1`, o endereço em minúsculas e o `chainId`. A mensagem informa que a assinatura não custa gás, não autoriza transações e não deve ser assinada em outro site. A mesma carteira na mesma rede produz a mesma mensagem.
+
+A assinatura é convertida em uma chave privada de 32 bytes com HKDF-SHA256, usando o salt `healthmap-v1` e o info `healthmap/x25519/v1`; dela é gerada a chave pública X25519 enviada em `register(role, encPublicKey)`. A assinatura e a chave privada não são enviadas à API, persistidas nem registradas em logs. No cadastro, a chave privada é apagada da memória assim que a chave pública é preparada para a transação.
+
+Essa assinatura é somente para derivação de chaves: não é a assinatura de login e não aprova uma transação. A derivação depende da carteira e da rede selecionadas; mudar qualquer uma delas resulta em outra chave.
 
 ## Requisitos
 
@@ -68,104 +47,84 @@ O diretório `frontend/` contém a aplicação React/Vite com as telas de pacien
 
 ## Instalação e execução local
 
-Execute os comandos a partir da raiz do repositório.
+Execute os comandos da raiz do repositório.
 
-### 1. Instalar dependências e compilar contratos
+### 1. Instalar dependências e compilar
 
 ```powershell
 npm run install:all
 npm run chain:compile
 ```
 
-Uma saída `Nothing to compile` também é normal: significa que os contratos já estão compilados e não mudaram.
+### 2. Iniciar a blockchain e implantar contratos
 
-### 2. Iniciar a blockchain local
-
-Em um terminal, execute na raiz:
+Em um terminal, inicie o nó e mantenha-o aberto:
 
 ```powershell
 npm run chain:node
 ```
 
-Mantenha esse terminal aberto. O nó Hardhat escuta em `http://127.0.0.1:8545`.
-
-Se aparecer `EADDRINUSE` para a porta `8545`, já existe um processo usando essa porta — possivelmente outro nó Hardhat. Não inicie um segundo; use o que já está ativo ou pare o processo antigo com `Ctrl+C` no terminal correspondente.
-
-### 3. Implantar os contratos
-
-Com o nó ativo, abra outro terminal na raiz e execute:
+Em outro terminal, implante os contratos no nó local:
 
 ```powershell
 npm run chain:deploy
 ```
 
-O resultado deve listar os endereços dos quatro contratos e `chainId: 31337`. O deploy gera/atualiza os arquivos em:
+O deploy atualiza os artefatos e endereços em `frontend/src/contracts/` e `backend/src/chain/`. O estado local da blockchain é apagado quando o nó é reiniciado; implante os contratos novamente após reiniciar.
 
-- `frontend/src/contracts/`
-- `backend/src/chain/`
+### 3. Iniciar a API e o frontend
 
-Esses endereços são válidos apenas para o estado atual do nó local. Ao reiniciar o nó Hardhat, o estado da blockchain é apagado; execute o deploy novamente para obter novos endereços.
-
-### 4. Conferir a RPC
-
-No PowerShell, com o nó ativo:
+Em terminais separados, execute:
 
 ```powershell
-curl.exe -X POST http://127.0.0.1:8545 -H "Content-Type: application/json" --data '{"jsonrpc":"2.0","method":"eth_chainId","params":[],"id":1}'
+npm run backend:dev
 ```
 
-Resposta esperada:
-
-```json
-{"jsonrpc":"2.0","id":1,"result":"0x7a69"}
-```
-
-`0x7a69` corresponde ao chainId `31337`. A URL da RPC não é uma página web: abrir `http://127.0.0.1:8545` no navegador não exibe uma interface. Para conectar uma carteira local, use RPC `http://127.0.0.1:8545` e chainId `31337`.
-
-### Iniciar backend e frontend
-
-Após o deploy, inicie o backend em um terminal:
+A API ficará em `http://localhost:3001` por padrão. Para configurar explicitamente a porta e a origem permitida pelo CORS no PowerShell:
 
 ```powershell
-npm run backend:start
+$env:PORT = "3001"
+$env:FRONTEND_ORIGIN = "http://localhost:5173"
+npm run backend:dev
 ```
 
-Inicie o frontend em outro terminal:
+O padrão de `FRONTEND_ORIGIN` já é `http://localhost:5173`. Inicie o frontend em outro terminal:
 
 ```powershell
-npm --prefix frontend install
-npm --prefix frontend run dev
+npm run front:dev
 ```
 
-Para validar as alterações do frontend, use `npm --prefix frontend run lint` e `npm --prefix frontend run build`.
+`npm run dev` é um atalho que inicia nó Hardhat, backend e frontend em paralelo; ele **não** implanta os contratos. Para usar o fluxo integrado, siga a ordem acima com o nó já iniciado e os contratos implantados antes de iniciar os serviços da aplicação.
 
-### Executar testes e verificações
-
-Na raiz do repositório:
-
-```powershell
-npm test
-```
-
-Esse comando executa os testes da chain e backend, além do lint e build do frontend. O teste integrado real também foi verificado com uma carteira local na Hardhat network após o deploy.
-
-## Comandos disponíveis
-
-Execute os comandos da tabela na raiz do repositório:
-
+## Scripts da raiz
 
 | Comando | Ação |
 |---|---|
+| `npm run install:all` | Instala dependências de chain, backend e frontend |
+| `npm run dev` | Inicia chain node, backend e frontend em paralelo; não executa deploy |
+| `npm run backend:dev` / `npm run backend:start` | Inicia a API em modo de desenvolvimento / produção |
 | `npm run chain:compile` | Compila os contratos |
 | `npm run chain:node` | Inicia o nó local Hardhat |
 | `npm run chain:deploy` | Implanta contratos e exporta artefatos |
-| `npm run backend:start` | Inicia a API |
-| `npm run front:dev` | Inicia o frontend |
-| `npm test` | Executa testes da chain/backend, lint e build |
+| `npm run chain:test` | Executa os testes de contrato |
+| `npm run front:dev` | Inicia o frontend Vite |
+| `npm run front:lint` | Executa o lint do frontend |
+| `npm run front:build` | Gera o build do frontend |
+| `npm test` | Executa testes da chain e backend, lint e build do frontend |
 
-## Próximos passos previstos
+Para validar as camadas separadamente:
 
-1. Implementar o contrato de autorizações e o fluxo de concessão/revogação.
-2. Integrar auditoria dos registros e acessos.
-3. Implementar armazenamento criptografado de documentos e conectá-lo às telas.
+```powershell
+npm run chain:test
+npm --prefix backend test
+npm run front:lint
+npm run front:build
+```
 
+O SQLite e a sessão em memória são provisórios. A sessão atual não sobrevive ao reinício da API; o JWT está previsto para o Dia 4.
+
+## Próximos passos previstos no cronograma
+
+1. **Dia 4 — API e autorização:** implementar JWT e validação de leitura consultando os grants na blockchain (permissões, categoria, escopo, expiração e revogação); adicionar endpoints de leitura de blob/chave e de compartilhamento; integrar autorização do paciente e consulta, escrita e correção de registros pelo médico.
+2. **Dia 5 — Auditoria e fluxo ponta a ponta:** integrar histórico, revogação e auditoria às fontes reais; registrar e exibir acessos; criar os dados de demonstração e executar o roteiro completo com João, Ana e o laboratório, incluindo correção append-only.
+3. **Dia 6 — Segurança, documentação e demo:** revisar o checklist de segurança, documentar as limitações do MVP e os componentes provisórios, concluir ajustes de interface e preparar/ensaiar a demonstração.

@@ -230,6 +230,13 @@
   background: var(--hm-green-hover);
 }
 
+.lab-submit-action:disabled {
+  border-color: var(--hm-text-muted);
+  background: var(--hm-text-muted);
+  cursor: wait;
+  opacity: 0.75;
+}
+
 .lab-cancel-action:focus-visible,
 .lab-submit-action:focus-visible,
 .lab-selected-file button:focus-visible {
