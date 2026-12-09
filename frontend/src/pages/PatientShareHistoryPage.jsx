@@ -1,36 +1,74 @@
 import { useState } from 'react'
+import { BrowserProvider, Contract, getAddress, isAddress } from 'ethers'
 import { Link } from 'react-router-dom'
 import PatientLayout from '../components/PatientLayout.jsx'
+import { getStoredSession } from '../services/auth.js'
+import AccessGrantsArtifact from '../contracts/AccessGrants.json'
+import HealthRegistryArtifact from '../contracts/HealthRegistry.json'
+import contractAddresses from '../contracts/addresses.json'
 import './PatientShareHistoryPage.css'
 
 const documentTypes = [
-  { id: 'exames', label: 'Exames laboratoriais', count: 4 },
-  { id: 'prescricoes', label: 'Prescrições', count: 1 },
-  { id: 'diagnosticos', label: 'Diagnósticos', count: 2 },
-  { id: 'cirurgias', label: 'Histórico de cirurgias', count: 0 },
+  { id: 'exames', label: 'Exames laboratoriais', category: 0 },
+  { id: 'diagnosticos', label: 'Diagnósticos', category: 1 },
+  { id: 'prescricoes', label: 'Prescrições', category: 2 },
 ]
 
 const permissionTypes = [
-  { id: 'view', label: 'Visualizar documentos' },
-  { id: 'insertDiagnosis', label: 'Inserir diagnóstico' },
-  { id: 'editRecords', label: 'Alterar registros anteriores' },
+  { id: 'read', label: 'Visualizar documentos', permission: 1 },
+  {
+    id: 'write',
+    label: 'Inserir e corrigir diagnósticos e prescrições',
+    permission: 2,
+  },
 ]
 
 const steps = ['Médico', 'Documentos', 'Permissões', 'Revisão']
 
+function getGrantErrorMessage(error, contractInterface) {
+  if (
+    error?.code === 'ACTION_REJECTED' ||
+    error?.code === 4001 ||
+    error?.info?.error?.code === 4001
+  ) {
+    return 'Você recusou a transação de autorização na carteira.'
+  }
+
+  const errorData =
+    error?.data || error?.info?.error?.data || error?.error?.data
+  if (typeof errorData === 'string') {
+    try {
+      const errorName = contractInterface.parseError(errorData)?.name
+      const messages = {
+        InvalidPatient: 'A carteira conectada não está validada como paciente.',
+        InvalidGrantee: 'O endereço informado não é de um médico validado.',
+        InvalidCategories: 'Selecione ao menos uma categoria válida.',
+        InvalidPermissions: 'Selecione ao menos uma permissão válida.',
+        InvalidExpiration: 'O prazo escolhido não é válido.',
+      }
+      if (messages[errorName]) return messages[errorName]
+    } catch {
+      // A carteira também pode retornar erros que não são dados de revert.
+    }
+  }
+
+  return error?.shortMessage || error?.message || 'Não foi possível criar a autorização.'
+}
+
 function PatientShareHistoryPage() {
   const [searchValue, setSearchValue] = useState('')
   const [notice, setNotice] = useState('')
+  const [formError, setFormError] = useState('')
+  const [doctorAddress, setDoctorAddress] = useState('')
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const [selectedDocuments, setSelectedDocuments] = useState({
-    exames: true,
-    prescricoes: true,
+    exames: false,
     diagnosticos: false,
-    cirurgias: false,
+    prescricoes: false,
   })
   const [selectedPermissions, setSelectedPermissions] = useState({
-    view: true,
-    insertDiagnosis: true,
-    editRecords: false,
+    read: true,
+    write: false,
   })
   const [accessPeriod, setAccessPeriod] = useState('7')
 
@@ -41,12 +79,154 @@ function PatientShareHistoryPage() {
     selectedDocumentLabels.length > 0
       ? selectedDocumentLabels.join(', ').replace(/, ([^,]*)$/, ' e $1')
       : 'nenhum tipo de documento'
+  const selectedPermissionLabels = permissionTypes
+    .filter(({ id }) => selectedPermissions[id])
+    .map(({ label }) => label.toLocaleLowerCase('pt-BR'))
+  const permissionSummary =
+    selectedPermissionLabels.length > 0
+      ? selectedPermissionLabels.join(' e ')
+      : 'nenhuma permissão'
 
   function updateSelection(setSelection, id, checked) {
     setSelection((currentSelection) => ({
       ...currentSelection,
       [id]: checked,
     }))
+  }
+
+  async function handleAuthorize(event) {
+    event.preventDefault()
+    setNotice('')
+    setFormError('')
+
+    if (!isAddress(doctorAddress.trim())) {
+      setFormError('Informe um endereço de carteira válido para o médico.')
+      return
+    }
+
+    const categoriesMask = documentTypes.reduce(
+      (mask, { id, category }) =>
+        selectedDocuments[id] ? mask | (1 << category) : mask,
+      0,
+    )
+    if (categoriesMask === 0) {
+      setFormError('Selecione ao menos uma categoria de documento.')
+      return
+    }
+
+    const permissions = permissionTypes.reduce(
+      (mask, { id, permission }) =>
+        selectedPermissions[id] ? mask | permission : mask,
+      0,
+    )
+    if (permissions === 0) {
+      setFormError('Selecione ao menos uma permissão.')
+      return
+    }
+    if (
+      selectedPermissions.write &&
+      !selectedDocuments.diagnosticos &&
+      !selectedDocuments.prescricoes
+    ) {
+      setFormError('A permissão de escrita exige diagnósticos ou prescrições selecionados.')
+      return
+    }
+    if (!window.ethereum) {
+      setFormError('Instale ou habilite uma carteira Ethereum para continuar.')
+      return
+    }
+
+    setIsSubmitting(true)
+    let grants
+    try {
+      const session = getStoredSession()
+      if (!session?.token || session.role !== 'patient' || !session.address) {
+        throw new Error('Entre na conta de paciente antes de criar uma autorização.')
+      }
+
+      const provider = new BrowserProvider(window.ethereum)
+      await provider.send('eth_requestAccounts', [])
+      const signer = await provider.getSigner()
+      const signerAddress = (await signer.getAddress()).toLowerCase()
+      if (signerAddress !== session.address.toLowerCase()) {
+        throw new Error('A carteira conectada não corresponde à sessão do paciente.')
+      }
+
+      const network = await provider.getNetwork()
+      if (network.chainId !== BigInt(contractAddresses.chainId)) {
+        throw new Error('Conecte sua carteira à rede local HealthMap (chainId 31337).')
+      }
+
+      const registry = new Contract(
+        contractAddresses.HealthRegistry,
+        HealthRegistryArtifact.abi,
+        provider,
+      )
+      const patientIdentity = await registry.getIdentity(signerAddress)
+      if (patientIdentity.registeredAt === 0n || patientIdentity.status !== 2n || patientIdentity.role !== 1n) {
+        throw new Error('A carteira conectada não está validada como paciente.')
+      }
+
+      const normalizedDoctorAddress = getAddress(doctorAddress.trim())
+      const doctorIdentity = await registry.getIdentity(normalizedDoctorAddress)
+      if (
+        doctorIdentity.registeredAt === 0n ||
+        doctorIdentity.status !== 2n ||
+        doctorIdentity.role !== 2n
+      ) {
+        throw new Error('O endereço informado não pertence a um médico validado.')
+      }
+
+      const latestBlock = await provider.getBlock('latest')
+      if (!latestBlock) {
+        throw new Error('Não foi possível obter o horário atual da blockchain.')
+      }
+      const expiresAt =
+        BigInt(latestBlock.timestamp) + BigInt(Number(accessPeriod) * 24 * 60 * 60)
+
+      grants = new Contract(
+        contractAddresses.AccessGrants,
+        AccessGrantsArtifact.abi,
+        signer,
+      )
+      setNotice('Aguardando a confirmação da transação na carteira...')
+      const tx = await grants.grantAccess(
+        normalizedDoctorAddress,
+        categoriesMask,
+        permissions,
+        expiresAt,
+        [],
+      )
+      setNotice('Transação enviada; aguardando confirmação na blockchain...')
+      const receipt = await tx.wait()
+      if (!receipt || receipt.status !== 1) {
+        throw new Error('A transação de autorização não foi confirmada.')
+      }
+
+      let grantId
+      for (const log of receipt.logs) {
+        if (log.address.toLowerCase() !== contractAddresses.AccessGrants.toLowerCase()) {
+          continue
+        }
+        const parsed = grants.interface.parseLog(log)
+        if (parsed?.name === 'AccessGranted') {
+          grantId = parsed.args.grantId
+          break
+        }
+      }
+      if (grantId === undefined) {
+        throw new Error('A autorização foi confirmada, mas seu identificador não foi encontrado.')
+      }
+
+      setNotice(
+        `Autorização #${grantId.toString()} registrada. Transação: ${tx.hash}`,
+      )
+    } catch (error) {
+      setNotice('')
+      setFormError(getGrantErrorMessage(error, grants?.interface))
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -83,22 +263,28 @@ function PatientShareHistoryPage() {
         ))}
       </ol>
 
-      <div className="share-content-grid">
+      <form className="share-content-grid" onSubmit={handleAuthorize}>
         <div className="share-primary-column">
           <section
             aria-labelledby="share-doctor-title"
             className="patient-card share-card"
           >
-            <h2 id="share-doctor-title">Médico selecionado</h2>
-            <div className="share-doctor">
-              <span aria-hidden="true" className="share-doctor-avatar">
-                AS
-              </span>
-              <span>
-                <strong>Dra. Ana Souza</strong>
-                <small>Cardiologia · CRM 12345-AL</small>
-              </span>
-            </div>
+            <h2 id="share-doctor-title">Médico</h2>
+            <label className="share-doctor-address" htmlFor="share-doctor-address">
+              Endereço da carteira do médico
+              <input
+                autoComplete="off"
+                id="share-doctor-address"
+                onChange={(event) => setDoctorAddress(event.target.value)}
+                placeholder="0x..."
+                required
+                spellCheck="false"
+                value={doctorAddress}
+              />
+            </label>
+            <p className="share-field-hint">
+              O contrato só aceitará médicos cadastrados e validados.
+            </p>
           </section>
 
           <section
@@ -107,7 +293,7 @@ function PatientShareHistoryPage() {
           >
             <h2 id="share-documents-title">Documentos</h2>
             <div className="share-options">
-              {documentTypes.map(({ id, label, count }) => (
+              {documentTypes.map(({ id, label }) => (
                 <label className="share-option" key={id}>
                   <input
                     checked={selectedDocuments[id]}
@@ -121,10 +307,12 @@ function PatientShareHistoryPage() {
                     type="checkbox"
                   />
                   <span>{label}</span>
-                  <small>{count}</small>
                 </label>
               ))}
             </div>
+            <p className="share-field-hint">
+              A autorização cobre todos os registros das categorias escolhidas.
+            </p>
           </section>
 
           <section
@@ -159,8 +347,9 @@ function PatientShareHistoryPage() {
         >
           <h2 id="share-summary-title">Resumo</h2>
           <p aria-live="polite">
-            Dra. Ana poderá ver <strong>{documentSummary}</strong> dos últimos 6
-            meses.
+            {doctorAddress.trim() || 'O médico selecionado'} terá permissão para{' '}
+            <strong>{permissionSummary}</strong> em{' '}
+            <strong>{documentSummary}</strong> por {accessPeriod} dias.
           </p>
 
           <label className="share-period" htmlFor="share-access-period">
@@ -189,29 +378,28 @@ function PatientShareHistoryPage() {
               <path d="M12 3 20 6v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3Z" />
             </svg>
             <span>
-              A autorização será registrada e gerará um token temporário e
-              revogável.
+              A permissão será registrada na blockchain. O acesso ao conteúdo
+              criptografado depende também do compartilhamento da chave do
+              documento, que ainda será integrado.
             </span>
           </div>
+
+          {formError && (
+            <p className="share-form-error" role="alert">
+              {formError}
+            </p>
+          )}
 
           <div className="share-actions">
             <Link className="share-secondary-action" to="/paciente">
               Voltar
             </Link>
-            <button
-              className="share-primary-action"
-              onClick={() =>
-                setNotice(
-                  'A autorização e a emissão do token serão disponibilizadas após a integração.',
-                )
-              }
-              type="button"
-            >
-              Autorizar
+            <button className="share-primary-action" disabled={isSubmitting} type="submit">
+              {isSubmitting ? 'Registrando...' : 'Autorizar'}
             </button>
           </div>
         </section>
-      </div>
+      </form>
     </PatientLayout>
   )
 }
