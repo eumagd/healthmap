@@ -1,36 +1,76 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import PhysicianLayout from '../components/PhysicianLayout.jsx'
-import physicianPatients from '../data/physicianPatients.js'
+import {
+  loadPhysicianWorkspace,
+  submitPhysicianRecord,
+} from '../services/physicianRecords.js'
 import './PhysicianNewRecordPage.css'
 
-const recordTypes = ['Diagnóstico', 'Prescrição', 'Observação']
+const recordTypes = [
+  { id: 1, label: 'Diagnóstico' },
+  { id: 2, label: 'Prescrição' },
+]
 
 function PhysicianNewRecordPage() {
   const { patientId } = useParams()
   const [searchValue, setSearchValue] = useState('')
   const [notice, setNotice] = useState('')
-  const [recordType, setRecordType] = useState('Diagnóstico')
-  const [title, setTitle] = useState('Hipertensão arterial estágio 1')
-  const [description, setDescription] = useState(
-    'Paciente apresenta níveis pressóricos elevados em duas aferições. Exames laboratoriais dentro da normalidade. Recomenda-se acompanhamento e mudança de hábitos.',
-  )
+  const [recordType, setRecordType] = useState(1)
+  const [title, setTitle] = useState('')
+  const [description, setDescription] = useState('')
   const [formError, setFormError] = useState('')
-  const patient = physicianPatients.find(({ id }) => id === patientId)
-  const canInsertRecord = patient?.canInsertTypes.includes(recordType) ?? false
+  const [patient, setPatient] = useState(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [pageError, setPageError] = useState('')
+  const selectedType = recordTypes.find(({ id }) => id === recordType)
+  const canInsertRecord = patient?.canWriteCategories.includes(recordType) ?? false
 
-  if (!patient) {
+  useEffect(() => {
+    let isCurrent = true
+    setIsLoading(true)
+    setPageError('')
+    setPatient(null)
+    loadPhysicianWorkspace(patientId, { includeRecords: false })
+      .then((patients) => {
+        if (isCurrent) setPatient(patients[0] || null)
+      })
+      .catch((error) => {
+        if (isCurrent) setPageError(error.message || 'Não foi possível consultar a autorização.')
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoading(false)
+      })
+
+    return () => {
+      isCurrent = false
+    }
+  }, [patientId])
+
+  if (isLoading || pageError || !patient) {
     return (
       <PhysicianLayout
         notice={notice}
         onNotice={setNotice}
         onSearchChange={setSearchValue}
-        pageTitle="Paciente não encontrado"
+        pageTitle={pageError ? 'Falha ao consultar autorização' : 'Novo registro clínico'}
         searchValue={searchValue}
       >
         <section className="physician-card physician-record-message">
-          <h1>Paciente não encontrado</h1>
-          <p>Não há acesso demonstrativo a este paciente.</p>
+          <h1>
+            {isLoading
+              ? 'Consultando autorização…'
+              : pageError
+                ? 'Não foi possível consultar a autorização'
+                : 'Paciente sem autorização ativa'}
+          </h1>
+          <p>
+            {pageError ||
+              (isLoading
+                ? 'Verificando permissões na blockchain.'
+                : 'Não há uma autorização ativa concedida a esta carteira.')}
+          </p>
           <Link className="physician-record-return" to="/medico">
             Voltar ao painel
           </Link>
@@ -39,7 +79,7 @@ function PhysicianNewRecordPage() {
     )
   }
 
-  if (patient.canInsertTypes.length === 0) {
+  if (patient.canWriteCategories.length === 0) {
     return (
       <PhysicianLayout
         notice={notice}
@@ -51,11 +91,12 @@ function PhysicianNewRecordPage() {
         <section className="physician-card physician-record-message">
           <h1>Sem permissão para registrar</h1>
           <p>
-            O paciente não concedeu permissão para inserir registros clínicos.
+            O paciente não concedeu permissão de escrita para nenhuma das
+            categorias disponíveis.
           </p>
           <Link
             className="physician-record-return"
-            to={`/medico/pacientes/${patient.id}`}
+            to={`/medico/pacientes/${patient.address}`}
           >
             Voltar ao histórico
           </Link>
@@ -64,20 +105,26 @@ function PhysicianNewRecordPage() {
     )
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
-
-    if (!canInsertRecord) {
-      setFormError(
-        `O paciente não autorizou a inserção de ${recordType.toLocaleLowerCase('pt-BR')}.`,
-      )
-      return
-    }
-
     setFormError('')
-    setNotice(
-      'O registro não foi salvo: a gravação depende da integração com o serviço de registros.',
-    )
+    setNotice('')
+    setIsSubmitting(true)
+    try {
+      const recordId = await submitPhysicianRecord({
+        patientAddress: patient.address,
+        category: recordType,
+        title,
+        description,
+      })
+      setNotice(`Registro #${recordId} criptografado e confirmado na blockchain.`)
+      setTitle('')
+      setDescription('')
+    } catch (error) {
+      setFormError(error.message || 'Não foi possível registrar o documento.')
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -92,7 +139,7 @@ function PhysicianNewRecordPage() {
         <div>
           <h1>Novo registro clínico</h1>
           <p>
-            Paciente: {patient.name} · {patient.identity}
+            Carteira do paciente: {patient.address}
           </p>
         </div>
       </div>
@@ -108,20 +155,20 @@ function PhysicianNewRecordPage() {
           >
             {recordTypes.map((type) => (
               <button
-                aria-pressed={recordType === type}
+                aria-pressed={recordType === type.id}
                 className={
-                  recordType === type
+                  recordType === type.id
                     ? 'physician-record-type is-selected'
                     : 'physician-record-type'
                 }
-                key={type}
+                key={type.id}
                 onClick={() => {
-                  setRecordType(type)
+                  setRecordType(type.id)
                   setFormError('')
                 }}
                 type="button"
               >
-                {type}
+                {type.label}
               </button>
             ))}
           </div>
@@ -131,6 +178,7 @@ function PhysicianNewRecordPage() {
             <input
               id="record-title"
               onChange={(event) => setTitle(event.target.value)}
+              maxLength={120}
               required
               type="text"
               value={title}
@@ -145,6 +193,7 @@ function PhysicianNewRecordPage() {
             <textarea
               id="record-description"
               onChange={(event) => setDescription(event.target.value)}
+              maxLength={10000}
               required
               rows="7"
               value={description}
@@ -152,7 +201,8 @@ function PhysicianNewRecordPage() {
           </label>
 
           <p className="physician-record-attachment">
-            Anexar arquivo (opcional) · disponível após a integração
+            O título e a descrição serão criptografados no navegador antes do
+            envio. Nenhum dado clínico será gravado em claro na blockchain.
           </p>
 
           <div
@@ -163,7 +213,7 @@ function PhysicianNewRecordPage() {
             }
             role={canInsertRecord ? 'status' : 'alert'}
           >
-            Permissão para inserir {recordType.toLocaleLowerCase('pt-BR')}
+            Permissão para inserir {selectedType.label.toLocaleLowerCase('pt-BR')}
             {canInsertRecord ? ' ✓' : ' não concedida.'}
           </div>
 
@@ -176,16 +226,16 @@ function PhysicianNewRecordPage() {
           <div className="physician-record-actions">
             <Link
               className="physician-cancel-record"
-              to={`/medico/pacientes/${patient.id}`}
+              to={`/medico/pacientes/${patient.address}`}
             >
               Cancelar
             </Link>
             <button
               className="physician-submit-record"
-              disabled={!canInsertRecord}
+              disabled={!canInsertRecord || isSubmitting}
               type="submit"
             >
-              Registrar
+              {isSubmitting ? 'Registrando…' : 'Registrar'}
             </button>
           </div>
         </form>
@@ -199,21 +249,21 @@ function PhysicianNewRecordPage() {
             <div>
               <dt>Data</dt>
               <dd>
-                <time dateTime="2026-11-29">29/11/2026</time>
+                <time>{new Date().toLocaleDateString('pt-BR')}</time>
               </dd>
             </div>
             <div>
               <dt>Profissional</dt>
-              <dd>Dra. Ana Souza</dd>
+              <dd>{patient.grants.length > 0 ? 'Médico autorizado' : '—'}</dd>
             </div>
             <div>
-              <dt>CRM</dt>
-              <dd>12345-AL</dd>
+              <dt>Permissão</dt>
+              <dd>{selectedType.label}</dd>
             </div>
           </dl>
           <p className="physician-record-encryption">
-            O registro deverá ser criptografado; hash e metadados serão
-            registrados na blockchain após a integração.
+            O servidor armazena somente o arquivo cifrado. A chave é protegida
+            para o paciente; a transação depende da autorização `WRITE` ativa.
           </p>
         </aside>
       </div>

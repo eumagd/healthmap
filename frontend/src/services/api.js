@@ -48,3 +48,58 @@ export async function confirmDocument({ token, documentId, recordId, wrappedKey 
   }
   return result
 }
+
+export async function getDocumentKey({ token, recordId }) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/documents/${encodeURIComponent(recordId.toString())}/key`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  )
+  const result = await readJson(response)
+  if (response.status === 404 && result.code === 'DOCUMENT_NOT_FOUND') {
+    return null
+  }
+  if (!response.ok) {
+    throw new Error(result.error || 'Não foi possível consultar a chave do documento.')
+  }
+  return result
+}
+
+export async function getDocumentBlob({ token, recordId }) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/documents/${encodeURIComponent(recordId.toString())}/blob`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  )
+  if (!response.ok) {
+    const result = await readJson(response)
+    throw new Error(result.error || 'Não foi possível baixar o documento cifrado.')
+  }
+  return new Uint8Array(await response.arrayBuffer())
+}
+
+export async function shareDocumentKey({
+  token,
+  recordId,
+  grantId,
+  wrappedKey,
+}) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/documents/${encodeURIComponent(recordId.toString())}/share`,
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ grantId: grantId.toString(), wrappedKey }),
+    },
+  )
+  const result = await readJson(response)
+  if (!response.ok) {
+    throw new Error(result.error || 'Não foi possível compartilhar a chave do documento.')
+  }
+  return result
+}

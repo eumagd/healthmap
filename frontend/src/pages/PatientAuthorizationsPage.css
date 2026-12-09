@@ -62,7 +62,7 @@
 }
 
 .authorizations-table {
-  min-width: 760px;
+  min-width: 840px;
 }
 
 .authorizations-table td strong {
@@ -84,6 +84,68 @@
 .patient-badge.is-muted {
   background: #e8edf0;
   color: #3e505b;
+}
+
+.authorization-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: #a83333;
+  font-size: 13px;
+}
+
+.authorization-error button {
+  padding: 6px 10px;
+  border: 1px solid currentColor;
+  border-radius: var(--hm-radius);
+  background: #fff;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.patient-revoke:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.authorization-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.authorization-share {
+  padding: 6px 9px;
+  border: 1px solid var(--hm-green);
+  border-radius: var(--hm-radius);
+  background: #fff;
+  color: var(--hm-green-hover);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.authorization-share:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
+.authorization-share-note {
+  padding: 12px 14px;
+  border: 1px solid #b5ddd6;
+  border-radius: var(--hm-radius);
+  background: var(--hm-green-light);
+  color: var(--hm-green-dark);
+  font-size: 13px;
+}
+
+.authorization-share-note p {
+  margin: 4px 0 0;
+  line-height: 1.5;
 }
 
 .authorization-revoke-note {
