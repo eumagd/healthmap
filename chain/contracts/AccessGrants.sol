@@ -5,6 +5,7 @@ import "@openzeppelin/contracts/access/Ownable.sol";
 import "./HealthRegistry.sol";
 import "./HealthTypes.sol";
 import "./IMedicalRecords.sol";
+import "./AuditLog.sol";
 
 contract AccessGrants is Ownable {
     uint8 public constant READ = 1;
@@ -25,6 +26,8 @@ contract AccessGrants is Ownable {
     }
 
     HealthRegistry public immutable healthRegistry;
+    AuditLog public immutable auditLog;
+    address public immutable deployer;
     IMedicalRecords public medicalRecords;
 
     mapping(uint256 => Grant) private grants;
@@ -45,8 +48,10 @@ contract AccessGrants is Ownable {
     event AccessRevoked(uint256 indexed grantId, address indexed patient);
 
     error InvalidRegistry();
+    error InvalidAuditLog();
     error InvalidMedicalRecords();
     error MedicalRecordsAlreadySet();
+    error UnauthorizedMedicalRecordsSetter();
     error InvalidPatient();
     error InvalidGrantee();
     error InvalidCategories();
@@ -58,14 +63,20 @@ contract AccessGrants is Ownable {
     error UnauthorizedRevocation();
     error GrantAlreadyRevoked();
 
-    constructor(address registryAddress) Ownable(msg.sender) {
+    constructor(address registryAddress, address auditLogAddress) Ownable(msg.sender) {
         if (registryAddress.code.length == 0) revert InvalidRegistry();
+        if (auditLogAddress.code.length == 0) revert InvalidAuditLog();
         healthRegistry = HealthRegistry(registryAddress);
+        auditLog = AuditLog(auditLogAddress);
+        deployer = msg.sender;
     }
 
-    function setMedicalRecords(address recordsAddress) external onlyOwner {
+    function setMedicalRecords(address recordsAddress) external {
+        if (msg.sender != deployer) revert UnauthorizedMedicalRecordsSetter();
         if (medicalRecords != IMedicalRecords(address(0))) revert MedicalRecordsAlreadySet();
-        if (recordsAddress.code.length == 0) revert InvalidMedicalRecords();
+        if (recordsAddress == address(0) || recordsAddress.code.length == 0) {
+            revert InvalidMedicalRecords();
+        }
         medicalRecords = IMedicalRecords(recordsAddress);
     }
 
@@ -140,6 +151,7 @@ contract AccessGrants is Ownable {
             permissions,
             expiresAt
         );
+        auditLog.record(msg.sender, msg.sender, AuditLog.Action.AccessGranted, grantId);
         return grantId;
     }
 
@@ -151,6 +163,7 @@ contract AccessGrants is Ownable {
 
         grant.revoked = true;
         emit AccessRevoked(grantId, msg.sender);
+        auditLog.record(grant.patient, msg.sender, AuditLog.Action.AccessRevoked, grantId);
     }
 
     function getGrant(uint256 grantId) external view returns (Grant memory) {

@@ -37,32 +37,36 @@ async function main() {
   const network = await hre.ethers.provider.getNetwork();
   const addresses = {};
 
+  const auditLogFactory = await hre.ethers.getContractFactory("AuditLog");
+  const auditLog = await auditLogFactory.deploy();
+  await auditLog.waitForDeployment();
+  addresses.AuditLog = await auditLog.getAddress();
+
   const registryFactory = await hre.ethers.getContractFactory("HealthRegistry");
   const registry = await registryFactory.deploy();
   await registry.waitForDeployment();
   addresses.HealthRegistry = await registry.getAddress();
 
   const grantsFactory = await hre.ethers.getContractFactory("AccessGrants");
-  const grants = await grantsFactory.deploy(addresses.HealthRegistry);
+  const grants = await grantsFactory.deploy(
+    addresses.HealthRegistry,
+    addresses.AuditLog
+  );
   await grants.waitForDeployment();
   addresses.AccessGrants = await grants.getAddress();
 
   const recordsFactory = await hre.ethers.getContractFactory("MedicalRecords");
   const records = await recordsFactory.deploy(
     addresses.HealthRegistry,
-    addresses.AccessGrants
+    addresses.AccessGrants,
+    addresses.AuditLog
   );
   await records.waitForDeployment();
   addresses.MedicalRecords = await records.getAddress();
 
   await grants.setMedicalRecords(addresses.MedicalRecords);
-
-  for (const contractName of ["AuditLog"]) {
-    const contractFactory = await hre.ethers.getContractFactory(contractName);
-    const contract = await contractFactory.deploy();
-    await contract.waitForDeployment();
-    addresses[contractName] = await contract.getAddress();
-  }
+  await auditLog.setWriter(addresses.MedicalRecords, true);
+  await auditLog.setWriter(addresses.AccessGrants, true);
 
   addresses.chainId = Number(network.chainId);
 

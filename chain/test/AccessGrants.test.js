@@ -27,17 +27,24 @@ describe("AccessGrants", function () {
     const registry = await Registry.deploy();
     await registry.waitForDeployment();
 
+    const AuditLog = await ethers.getContractFactory("AuditLog");
+    const auditLog = await AuditLog.deploy();
+    await auditLog.waitForDeployment();
+
     const Grants = await ethers.getContractFactory("AccessGrants");
-    const grants = await Grants.deploy(await registry.getAddress());
+    const grants = await Grants.deploy(await registry.getAddress(), await auditLog.getAddress());
     await grants.waitForDeployment();
 
     const Records = await ethers.getContractFactory("MedicalRecords");
     const records = await Records.deploy(
       await registry.getAddress(),
       await grants.getAddress(),
+      await auditLog.getAddress(),
     );
     await records.waitForDeployment();
     await grants.setMedicalRecords(await records.getAddress());
+    await auditLog.setWriter(await grants.getAddress(), true);
+    await auditLog.setWriter(await records.getAddress(), true);
 
     const publicKey = ethers.zeroPadValue("0x10", 32);
     await registry.connect(patient).register(RegistryRole.Patient, publicKey);
@@ -76,6 +83,7 @@ describe("AccessGrants", function () {
 
     return {
       registry,
+      auditLog,
       records,
       grants,
       owner,
@@ -93,7 +101,7 @@ describe("AccessGrants", function () {
   }
 
   it("cria concessao com token de referencia, categorias, permissoes e prazo", async function () {
-    const { grants, patient, doctor } = await deployContracts();
+    const { grants, auditLog, patient, doctor } = await deployContracts();
     const categoriesMask = (1 << Category.Exam) | (1 << Category.Diagnosis);
     const expiresAt = await futureExpiration();
 
@@ -107,7 +115,9 @@ describe("AccessGrants", function () {
       ),
     )
       .to.emit(grants, "AccessGranted")
-      .withArgs(2, patient.address, doctor.address, categoriesMask, Permission.Read, expiresAt);
+      .withArgs(2, patient.address, doctor.address, categoriesMask, Permission.Read, expiresAt)
+      .and.to.emit(auditLog, "AuditEntry")
+      .withArgs(patient.address, patient.address, 2, 2, (timestamp) => timestamp > 0);
 
     const grant = await grants.getGrant(2);
     expect(grant.patient).to.equal(patient.address);
@@ -233,7 +243,7 @@ describe("AccessGrants", function () {
   });
 
   it("revoga apenas pelo paciente e bloqueia consultas após revogação", async function () {
-    const { grants, patient, doctor } = await deployContracts();
+    const { grants, auditLog, patient, doctor } = await deployContracts();
     await grants.connect(patient).grantAccess(
       doctor.address,
       1 << Category.Exam,
@@ -249,7 +259,9 @@ describe("AccessGrants", function () {
       grants.connect(patient).revokeAccess(2),
     )
       .to.emit(grants, "AccessRevoked")
-      .withArgs(2, patient.address);
+      .withArgs(2, patient.address)
+      .and.to.emit(auditLog, "AuditEntry")
+      .withArgs(patient.address, patient.address, 3, 2, (timestamp) => timestamp > 0);
 
     expect(await grants.isGrantActive(2)).to.equal(false);
     expect(await grants.checkAccess(2, doctor.address, 1, Category.Exam, Permission.Read)).to.equal(false);
@@ -312,27 +324,135 @@ describe("AccessGrants", function () {
     const Records = await ethers.getContractFactory("MedicalRecords");
     const [owner] = await ethers.getSigners();
 
+    const AuditLog = await ethers.getContractFactory("AuditLog");
+    const auditLog = await AuditLog.deploy();
+    await auditLog.waitForDeployment();
+
     await expect(
-      Grants.deploy(ethers.ZeroAddress),
+      Grants.deploy(ethers.ZeroAddress, await auditLog.getAddress()),
     ).to.be.revertedWithCustomError(Grants, "InvalidRegistry");
     await expect(
-      Grants.deploy(owner.address),
+      Grants.deploy(owner.address, await auditLog.getAddress()),
     ).to.be.revertedWithCustomError(Grants, "InvalidRegistry");
 
     const Registry = await ethers.getContractFactory("HealthRegistry");
     const registry = await Registry.deploy();
     await registry.waitForDeployment();
-    const grants = await Grants.deploy(await registry.getAddress());
+    const grants = await Grants.deploy(await registry.getAddress(), await auditLog.getAddress());
     await grants.waitForDeployment();
 
     await expect(
       grants.setMedicalRecords(owner.address),
     ).to.be.revertedWithCustomError(grants, "InvalidMedicalRecords");
-    const records = await Records.deploy(await registry.getAddress(), await grants.getAddress());
+    await expect(
+      grants.setMedicalRecords(ethers.ZeroAddress),
+    ).to.be.revertedWithCustomError(grants, "InvalidMedicalRecords");
+    const records = await Records.deploy(
+      await registry.getAddress(),
+      await grants.getAddress(),
+      await auditLog.getAddress(),
+    );
     await records.waitForDeployment();
     await grants.setMedicalRecords(await records.getAddress());
     await expect(
       grants.setMedicalRecords(await records.getAddress()),
     ).to.be.revertedWithCustomError(grants, "MedicalRecordsAlreadySet");
+  });
+
+  it("rejeita configuração de MedicalRecords por não-dono antes da configuração", async function () {
+    const [owner, nonOwner] = await ethers.getSigners();
+    const Registry = await ethers.getContractFactory("HealthRegistry");
+    const registry = await Registry.deploy();
+    await registry.waitForDeployment();
+    const AuditLog = await ethers.getContractFactory("AuditLog");
+    const auditLog = await AuditLog.deploy();
+    await auditLog.waitForDeployment();
+
+    const Grants = await ethers.getContractFactory("AccessGrants");
+    const grants = await Grants.deploy(await registry.getAddress(), await auditLog.getAddress());
+    await grants.waitForDeployment();
+
+    const Records = await ethers.getContractFactory("MedicalRecords");
+    const records = await Records.deploy(
+      await registry.getAddress(),
+      await grants.getAddress(),
+      await auditLog.getAddress(),
+    );
+    await records.waitForDeployment();
+    const recordsAddress = await records.getAddress();
+
+    expect(await grants.owner()).to.equal(owner.address);
+    expect(await grants.medicalRecords()).to.equal(ethers.ZeroAddress);
+    await expect(
+      grants.connect(nonOwner).setMedicalRecords(recordsAddress),
+    )
+      .to.be.revertedWithCustomError(grants, "UnauthorizedMedicalRecordsSetter");
+    expect(await grants.medicalRecords()).to.equal(ethers.ZeroAddress);
+  });
+
+  it("restringe a configuração ao implantador após configurar e preserva o endereço", async function () {
+    const [owner, nonOwner] = await ethers.getSigners();
+    const Registry = await ethers.getContractFactory("HealthRegistry");
+    const registry = await Registry.deploy();
+    await registry.waitForDeployment();
+    const AuditLog = await ethers.getContractFactory("AuditLog");
+    const auditLog = await AuditLog.deploy();
+    await auditLog.waitForDeployment();
+
+    const Grants = await ethers.getContractFactory("AccessGrants");
+    const grants = await Grants.deploy(await registry.getAddress(), await auditLog.getAddress());
+    await grants.waitForDeployment();
+
+    const Records = await ethers.getContractFactory("MedicalRecords");
+    const records = await Records.deploy(
+      await registry.getAddress(),
+      await grants.getAddress(),
+      await auditLog.getAddress(),
+    );
+    await records.waitForDeployment();
+    const configuredAddress = await records.getAddress();
+    await grants.connect(owner).setMedicalRecords(configuredAddress);
+
+    const anotherRecords = await Records.deploy(
+      await registry.getAddress(),
+      await grants.getAddress(),
+      await auditLog.getAddress(),
+    );
+    await anotherRecords.waitForDeployment();
+
+    await expect(
+      grants.connect(nonOwner).setMedicalRecords(await anotherRecords.getAddress()),
+    )
+      .to.be.revertedWithCustomError(grants, "UnauthorizedMedicalRecordsSetter");
+    expect(await grants.medicalRecords()).to.equal(configuredAddress);
+  });
+
+  it("não transfere ao novo owner a permissão de configurar MedicalRecords", async function () {
+    const [deployer, successor] = await ethers.getSigners();
+    const Registry = await ethers.getContractFactory("HealthRegistry");
+    const registry = await Registry.deploy();
+    await registry.waitForDeployment();
+    const AuditLog = await ethers.getContractFactory("AuditLog");
+    const auditLog = await AuditLog.deploy();
+    await auditLog.waitForDeployment();
+
+    const Grants = await ethers.getContractFactory("AccessGrants");
+    const grants = await Grants.deploy(await registry.getAddress(), await auditLog.getAddress());
+    await grants.waitForDeployment();
+    await grants.transferOwnership(successor.address);
+
+    const Records = await ethers.getContractFactory("MedicalRecords");
+    const records = await Records.deploy(
+      await registry.getAddress(),
+      await grants.getAddress(),
+      await auditLog.getAddress(),
+    );
+    await records.waitForDeployment();
+
+    await expect(
+      grants.connect(successor).setMedicalRecords(await records.getAddress()),
+    ).to.be.revertedWithCustomError(grants, "UnauthorizedMedicalRecordsSetter");
+    await grants.connect(deployer).setMedicalRecords(await records.getAddress());
+    expect(await grants.medicalRecords()).to.equal(await records.getAddress());
   });
 });

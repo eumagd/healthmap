@@ -28,17 +28,24 @@ describe("MedicalRecords", function () {
     const registry = await Registry.deploy();
     await registry.waitForDeployment();
 
+    const AuditLog = await ethers.getContractFactory("AuditLog");
+    const auditLog = await AuditLog.deploy();
+    await auditLog.waitForDeployment();
+
     const Grants = await ethers.getContractFactory("AccessGrants");
-    const grants = await Grants.deploy(await registry.getAddress());
+    const grants = await Grants.deploy(await registry.getAddress(), await auditLog.getAddress());
     await grants.waitForDeployment();
 
     const Records = await ethers.getContractFactory("MedicalRecords");
     const records = await Records.deploy(
       await registry.getAddress(),
       await grants.getAddress(),
+      await auditLog.getAddress(),
     );
     await records.waitForDeployment();
     await grants.setMedicalRecords(await records.getAddress());
+    await auditLog.setWriter(await grants.getAddress(), true);
+    await auditLog.setWriter(await records.getAddress(), true);
 
     const patientKey = ethers.zeroPadValue("0x10", 32);
     const doctorKey = ethers.zeroPadValue("0x20", 32);
@@ -54,6 +61,7 @@ describe("MedicalRecords", function () {
 
     return {
       registry,
+      auditLog,
       grants,
       records,
       owner,
@@ -81,7 +89,7 @@ describe("MedicalRecords", function () {
   }
 
   it("permite ao laboratorio criar exame e ao medico com WRITE criar diagnostico", async function () {
-    const { grants, records, patient, doctor, lab } = await deployContracts();
+    const { grants, auditLog, records, patient, doctor, lab } = await deployContracts();
     const examHash = hash("exame-cifrado");
     const examRef = "local:exame-1";
 
@@ -89,7 +97,9 @@ describe("MedicalRecords", function () {
       records.connect(lab).addRecord(patient.address, Category.Exam, examHash, examRef),
     )
       .to.emit(records, "RecordAdded")
-      .withArgs(1, patient.address, lab.address, Category.Exam, examHash, examRef, (value) => value > 0, 0);
+      .withArgs(1, patient.address, lab.address, Category.Exam, examHash, examRef, (value) => value > 0, 0)
+      .and.to.emit(auditLog, "AuditEntry")
+      .withArgs(patient.address, lab.address, 0, 1, (timestamp) => timestamp > 0);
 
     await grantWrite(grants, patient, doctor);
     await records.connect(doctor).addRecord(
@@ -104,7 +114,7 @@ describe("MedicalRecords", function () {
   });
 
   it("rejeita medico sem concessao, com READ ou com concessao para outra categoria", async function () {
-    const { grants, records, patient, doctor } = await deployContracts();
+    const { grants, auditLog, records, patient, doctor } = await deployContracts();
     const diagnosisHash = hash("diagnostico");
 
     await expect(
@@ -253,7 +263,7 @@ describe("MedicalRecords", function () {
   });
 
   it("preserva o original e exige WRITE atual para corrigir o registro", async function () {
-    const { grants, records, patient, doctor } = await deployContracts();
+    const { grants, auditLog, records, patient, doctor } = await deployContracts();
     await grantWrite(grants, patient, doctor, Category.Prescription);
 
     const originalHash = hash("registro-original");
@@ -275,7 +285,11 @@ describe("MedicalRecords", function () {
       records.connect(doctor).correctRecord(1, correctionHash, "local:correcao"),
     )
       .to.emit(records, "RecordCorrected")
-      .withArgs(1, 2);
+      .withArgs(1, 2)
+      .and.to.emit(auditLog, "AuditEntry")
+      .withArgs(patient.address, doctor.address, 0, 2, (timestamp) => timestamp > 0)
+      .and.to.emit(auditLog, "AuditEntry")
+      .withArgs(patient.address, doctor.address, 1, 2, (timestamp) => timestamp > 0);
 
     const original = await records.getRecord(1);
     const correction = await records.getRecord(2);

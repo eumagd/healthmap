@@ -4,6 +4,7 @@ pragma solidity ^0.8.20;
 import "./HealthRegistry.sol";
 import "./HealthTypes.sol";
 import "./IAccessGrants.sol";
+import "./AuditLog.sol";
 
 contract MedicalRecords {
     struct Record {
@@ -22,6 +23,7 @@ contract MedicalRecords {
 
     HealthRegistry public immutable healthRegistry;
     IAccessGrants public immutable accessGrants;
+    AuditLog public immutable auditLog;
 
     mapping(uint256 => Record) private records;
     mapping(address => uint256[]) private patientRecordIds;
@@ -42,6 +44,7 @@ contract MedicalRecords {
 
     error InvalidRegistry();
     error InvalidAccessGrants();
+    error InvalidAuditLog();
     error InvalidPatient();
     error InvalidAuthor();
     error InvalidCategory();
@@ -51,11 +54,13 @@ contract MedicalRecords {
     error RecordNotFound();
     error RecordAlreadySuperseded();
 
-    constructor(address registryAddress, address accessGrantsAddress) {
+    constructor(address registryAddress, address accessGrantsAddress, address auditLogAddress) {
         if (registryAddress.code.length == 0) revert InvalidRegistry();
         if (accessGrantsAddress.code.length == 0) revert InvalidAccessGrants();
+        if (auditLogAddress.code.length == 0) revert InvalidAuditLog();
         healthRegistry = HealthRegistry(registryAddress);
         accessGrants = IAccessGrants(accessGrantsAddress);
+        auditLog = AuditLog(auditLogAddress);
     }
 
     function addRecord(
@@ -68,7 +73,9 @@ contract MedicalRecords {
         if (contentHash == bytes32(0)) revert InvalidHash();
         if (bytes(storageRef).length == 0) revert InvalidStorageRef();
 
-        return _createRecord(patient, msg.sender, category, contentHash, storageRef, 0);
+        uint256 recordId = _createRecord(patient, msg.sender, category, contentHash, storageRef, 0);
+        auditLog.record(patient, msg.sender, AuditLog.Action.RecordAdded, recordId);
+        return recordId;
     }
 
     function correctRecord(
@@ -97,6 +104,18 @@ contract MedicalRecords {
         );
 
         emit RecordCorrected(recordId, correctionId);
+        auditLog.record(
+            original.patient,
+            msg.sender,
+            AuditLog.Action.RecordAdded,
+            correctionId
+        );
+        auditLog.record(
+            original.patient,
+            msg.sender,
+            AuditLog.Action.RecordCorrected,
+            correctionId
+        );
         return correctionId;
     }
 
