@@ -1,6 +1,13 @@
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { BrowserProvider, Contract, getBytes, isAddress } from 'ethers'
 import LaboratoryLayout from '../components/LaboratoryLayout.jsx'
+import { getStoredSession } from '../services/auth.js'
+import { encryptBlob, generateDek, wrapKey } from '../services/crypto.js'
+import { confirmDocument, uploadDocument } from '../services/api.js'
+import HealthRegistryArtifact from '../contracts/HealthRegistry.json'
+import MedicalRecordsArtifact from '../contracts/MedicalRecords.json'
+import contractAddresses from '../contracts/addresses.json'
 import './LaboratoryExamUploadPage.css'
 
 const maxFileSize = 25 * 1024 * 1024
@@ -21,7 +28,7 @@ function formatFileSize(size) {
 function LaboratoryExamUploadPage() {
   const [searchValue, setSearchValue] = useState('')
   const [notice, setNotice] = useState('')
-  const [patientIdentity, setPatientIdentity] = useState('0x7a3f…91')
+  const [patientIdentity, setPatientIdentity] = useState('')
   const [examType, setExamType] = useState('Hemograma completo')
   const [examDate, setExamDate] = useState('2026-01-10')
   const [observations, setObservations] = useState('')
@@ -29,8 +36,9 @@ function LaboratoryExamUploadPage() {
   const [fileError, setFileError] = useState('')
   const [formError, setFormError] = useState('')
   const [isDragging, setIsDragging] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
   const fileInputRef = useRef(null)
-  const patientFound = patientIdentity.trim() === '0x7a3f…91'
+  const patientFound = isAddress(patientIdentity.trim())
 
   function clearFileInput() {
     if (fileInputRef.current) {
@@ -94,11 +102,11 @@ function LaboratoryExamUploadPage() {
     clearFileInput()
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
 
     if (!patientFound) {
-      setFormError('Informe a identidade digital de um paciente encontrado.')
+      setFormError('Informe o endereço da carteira de um paciente válido.')
       return
     }
 
@@ -108,9 +116,129 @@ function LaboratoryExamUploadPage() {
     }
 
     setFormError('')
-    setNotice(
-      'O exame não foi enviado: o armazenamento e o registro ainda dependem da integração.',
-    )
+    setNotice('')
+    setIsSubmitting(true)
+
+    let dek
+    let patientPublicKey
+    try {
+      if (!window.ethereum) {
+        throw new Error('MetaMask não encontrada.')
+      }
+
+      const session = getStoredSession()
+      if (!session?.token) {
+        throw new Error('Sessão expirada. Conecte-se novamente.')
+      }
+
+      const provider = new BrowserProvider(window.ethereum)
+      await provider.send('eth_requestAccounts', [])
+      const signer = await provider.getSigner()
+      const network = await provider.getNetwork()
+      if (network.chainId !== BigInt(contractAddresses.chainId)) {
+        throw new Error('Troque a MetaMask para a rede local HealthMap (chainId 31337).')
+      }
+
+      const patientAddress = patientIdentity.trim().toLowerCase()
+      const registry = new Contract(
+        contractAddresses.HealthRegistry,
+        HealthRegistryArtifact.abi,
+        provider,
+      )
+      const identity = await registry.getIdentity(patientAddress)
+      if (identity.registeredAt === 0n || BigInt(identity.role) !== 1n) {
+        throw new Error('Esta carteira não pertence a um paciente cadastrado.')
+      }
+      if (BigInt(identity.status) !== 2n) {
+        throw new Error('O paciente ainda não está validado.')
+      }
+
+      patientPublicKey = getBytes(identity.encPublicKey)
+      if (patientPublicKey.length !== 32 || patientPublicKey.every((byte) => byte === 0)) {
+        throw new Error('O paciente não possui uma chave de criptografia válida.')
+      }
+
+      dek = generateDek()
+      const header = {
+        documentType: 'exam',
+        examType,
+        examDate,
+        observations: observations.trim(),
+        fileName: selectedFile.name,
+        mimeType: selectedFile.type || 'application/octet-stream',
+        fileSize: selectedFile.size,
+      }
+      const fileBytes = new Uint8Array(await selectedFile.arrayBuffer())
+      const { blob, contentHash } = await encryptBlob({
+        dek,
+        data: fileBytes,
+        header,
+        patientAddress,
+        category: 'exam',
+      })
+      fileBytes.fill(0)
+
+      const wrappedKey = await wrapKey({
+        dek,
+        recipientPublicKey: patientPublicKey,
+        recipientAddress: patientAddress,
+        contentHash,
+      })
+
+      const uploaded = await uploadDocument({
+        token: session.token,
+        patient: patientAddress,
+        category: 'exam',
+        contentHash,
+        blob,
+      })
+
+      const medicalRecords = new Contract(
+        contractAddresses.MedicalRecords,
+        MedicalRecordsArtifact.abi,
+        signer,
+      )
+      const tx = await medicalRecords.addRecord(
+        patientAddress,
+        0,
+        contentHash,
+        uploaded.storageRef,
+      )
+      const receipt = await tx.wait()
+
+      let recordId
+      for (const log of receipt.logs) {
+        try {
+          const parsed = medicalRecords.interface.parseLog(log)
+          if (parsed?.name === 'RecordAdded') {
+            recordId = parsed.args.id
+            break
+          }
+        } catch {
+          // Ignora logs de outros contratos presentes na transação.
+        }
+      }
+      if (recordId === undefined) {
+        throw new Error('O registro foi confirmado, mas o identificador não foi encontrado.')
+      }
+
+      await confirmDocument({
+        token: session.token,
+        documentId: uploaded.id,
+        recordId,
+        wrappedKey,
+      })
+
+      setNotice(`Exame enviado e registrado com sucesso. Registro #${recordId.toString()}.`)
+      setSelectedFile(null)
+      clearFileInput()
+    } catch (error) {
+      setFormError(error?.message || 'Não foi possível enviar o exame.')
+    } finally {
+      dek?.fill(0)
+      patientPublicKey?.fill(0)
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -136,7 +264,7 @@ function LaboratoryExamUploadPage() {
           >
             <h2 id="lab-patient-title">Paciente</h2>
             <label className="lab-form-field" htmlFor="lab-patient-identity">
-              Identidade digital ou código
+            Endereço da carteira do paciente
               <input
                 autoComplete="off"
                 id="lab-patient-identity"
@@ -144,7 +272,7 @@ function LaboratoryExamUploadPage() {
                   setPatientIdentity(event.target.value)
                   setFormError('')
                 }}
-                placeholder="Informe o código do paciente"
+                placeholder="0x..."
                 type="text"
                 value={patientIdentity}
               />
@@ -153,14 +281,14 @@ function LaboratoryExamUploadPage() {
               <div className="lab-patient-found" role="status">
                 <span aria-hidden="true">✓</span>
                 <span>
-                  <strong>Paciente encontrado</strong>
-                  <small>Identidade pseudônima {patientIdentity}</small>
+                  <strong>Endereço válido</strong>
+                  <small>{patientIdentity}</small>
                 </span>
               </div>
             )}
             {patientIdentity.trim() && !patientFound && (
               <p className="lab-patient-missing">
-                Este paciente não foi encontrado nos dados demonstrativos.
+                Informe um endereço Ethereum válido.
               </p>
             )}
           </section>
@@ -283,8 +411,8 @@ function LaboratoryExamUploadPage() {
             <Link className="lab-cancel-action" to="/laboratorio">
               Cancelar
             </Link>
-            <button className="lab-submit-action" type="submit">
-              Enviar e registrar
+            <button className="lab-submit-action" disabled={isSubmitting} type="submit">
+              {isSubmitting ? 'Criptografando e registrando...' : 'Enviar e registrar'}
             </button>
           </div>
         </div>
@@ -318,8 +446,7 @@ function LaboratoryExamUploadPage() {
             </li>
           </ol>
           <p className="lab-process-note">
-            Este fluxo é demonstrativo e ainda não transmite nem registra o
-            arquivo.
+            O arquivo é enviado cifrado. Somente o paciente recebe a chave embrulhada.
           </p>
         </aside>
       </form>

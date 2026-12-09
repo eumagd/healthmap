@@ -3,6 +3,7 @@ node_modules/
 chain/artifacts/
 chain/cache/
 backend/storage/
+backend/data/
 *.sqlite
 *.sqlite3
 .github/

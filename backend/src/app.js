@@ -5,9 +5,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Contract, JsonRpcProvider, getAddress, verifyMessage } from 'ethers'
 import { openDatabase } from './db/database.js'
+import { LocalStorageProvider } from './storage/local-storage-provider.js'
 import { isValidCnpj, isValidCpf, isValidEmail, normalizeDigits } from './validation.js'
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url))
+const DEFAULT_MAX_BLOB_BYTES = 26 * 1024 * 1024
 
 const roleMap = {
   patient: 1,
@@ -15,21 +17,62 @@ const roleMap = {
   lab: 3,
 }
 
+const categoryMap = {
+  exam: 0n,
+  diagnosis: 1n,
+  prescription: 2n,
+}
+
+const uuidV4Pattern =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+
+function isUuidV4(value) {
+  return typeof value === 'string' && uuidV4Pattern.test(value)
+}
+
+function decodeBase64(value, expectedLength) {
+  if (
+    typeof value !== 'string' ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)
+  ) {
+    return null
+  }
+  const decoded = Buffer.from(value, 'base64')
+  if (decoded.length !== expectedLength || decoded.toString('base64') !== value) {
+    return null
+  }
+  return value
+}
+
 export function createApp({
   db = openDatabase(),
   chainProvider,
   registry: registryOverride,
+  medicalRecords: medicalRecordsOverride,
+  storage = new LocalStorageProvider(),
+  maxBlobBytes = Number(process.env.MAX_BLOB_BYTES || DEFAULT_MAX_BLOB_BYTES),
   now = () => Date.now(),
   nonceTtlSeconds = 600,
   sessionTtlMs = 8 * 60 * 60 * 1000,
 } = {}) {
+  if (!Number.isSafeInteger(maxBlobBytes) || maxBlobBytes <= 0) {
+    throw new Error('MAX_BLOB_BYTES deve ser um inteiro positivo.')
+  }
+
   const app = express()
   const sessions = new Map()
+  const frontendOrigin = process.env.FRONTEND_ORIGIN || 'http://localhost:5173'
   app.use(express.json({ limit: '100kb' }))
   app.use((req, res, next) => {
-    res.setHeader('Access-Control-Allow-Origin', '*')
-    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type')
-    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS')
+    res.vary('Origin')
+    if (req.get('Origin') === frontendOrigin) {
+      res.setHeader('Access-Control-Allow-Origin', frontendOrigin)
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Authorization, Content-Type, X-Patient, X-Category, X-Content-Hash',
+      )
+      res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS')
+    }
     if (req.method === 'OPTIONS') {
       res.sendStatus(204)
       return
@@ -40,15 +83,26 @@ export function createApp({
   const rpcUrl = process.env.HEALTHMAP_RPC_URL || 'http://127.0.0.1:8545'
   const provider = chainProvider || new JsonRpcProvider(rpcUrl)
   let registry = registryOverride || null
+  let medicalRecords = medicalRecordsOverride || null
 
-  if (!registry) try {
+  if (!registry || !medicalRecords) try {
     const addressesPath = path.join(currentDir, 'chain', 'addresses.json')
-    const artifactPath = path.join(currentDir, 'chain', 'HealthRegistry.json')
     const addresses = JSON.parse(fs.readFileSync(addressesPath, 'utf8'))
-    const artifact = JSON.parse(fs.readFileSync(artifactPath, 'utf8'))
-    registry = new Contract(addresses.HealthRegistry, artifact.abi, provider)
+    if (!registry) {
+      const artifact = JSON.parse(
+        fs.readFileSync(path.join(currentDir, 'chain', 'HealthRegistry.json'), 'utf8'),
+      )
+      registry = new Contract(addresses.HealthRegistry, artifact.abi, provider)
+    }
+    if (!medicalRecords) {
+      const artifact = JSON.parse(
+        fs.readFileSync(path.join(currentDir, 'chain', 'MedicalRecords.json'), 'utf8'),
+      )
+      medicalRecords = new Contract(addresses.MedicalRecords, artifact.abi, provider)
+    }
   } catch {
-    registry = null
+    if (!registryOverride) registry = null
+    if (!medicalRecordsOverride) medicalRecords = null
   }
 
   app.get('/api/health', (_req, res) => {
@@ -127,7 +181,7 @@ export function createApp({
       res.status(400).json({ error: 'Carteira, nonce e assinatura são obrigatórios.' })
       return
     }
-    if (!roleMap[requestedRole]) {
+    if (requestedRole !== 'admin' && !roleMap[requestedRole]) {
       res.status(400).json({ error: 'Perfil inválido.' })
       return
     }
@@ -159,11 +213,41 @@ export function createApp({
         return
       }
 
+      if (requestedRole === 'admin') {
+        const owner = await registry.owner()
+        if (owner.toLowerCase() !== address) {
+          res.status(403).json({ error: 'Esta carteira não é a conta administradora.' })
+          return
+        }
+
+        db.prepare('UPDATE nonces SET used_at = ? WHERE nonce = ?')
+          .run(Math.floor(now() / 1000), nonce)
+
+        const token = crypto.randomBytes(32).toString('hex')
+        sessions.set(token, {
+          token,
+          address,
+          role: 'admin',
+          expiresAt: now() + sessionTtlMs,
+        })
+
+        res.json({
+          token,
+          address,
+          role: 'admin',
+          identityStatus: 'validated',
+          name: 'Administrador',
+          expiresAt: sessions.get(token).expiresAt,
+        })
+        return
+      }
+
       const identity = await registry.getIdentity(address)
       if (
         identity.registeredAt === 0n ||
-        identity.status !== 2n ||
-        identity.role !== BigInt(roleMap[requestedRole])
+        identity.role !== BigInt(roleMap[requestedRole]) ||
+        ![1n, 2n].includes(identity.status) ||
+        (identity.status === 1n && requestedRole === 'patient')
       ) {
         res.status(403).json({
           error: 'Identidade não validada ou perfil incompatível com a carteira.',
@@ -171,6 +255,7 @@ export function createApp({
         return
       }
 
+      const identityStatus = identity.status === 1n ? 'pending' : 'validated'
       const user = db.prepare(`
         SELECT address, role, name, email, crm, specialty, cnpj
         FROM users
@@ -197,6 +282,7 @@ export function createApp({
         token,
         address,
         role: requestedRole,
+        identityStatus,
         name: user.name,
         crm: user.crm,
         specialty: user.specialty,
@@ -215,16 +301,35 @@ export function createApp({
     }
 
     try {
+      if (req.auth.role === 'admin') {
+        const owner = await registry.owner()
+        if (owner.toLowerCase() !== req.auth.address) {
+          sessions.delete(req.auth.token)
+          res.status(403).json({ error: 'A conta administradora foi alterada.' })
+          return
+        }
+        res.json({
+          address: req.auth.address,
+          role: 'admin',
+          name: 'Administrador',
+          identityStatus: 'validated',
+          expiresAt: req.auth.expiresAt,
+        })
+        return
+      }
+
       const identity = await registry.getIdentity(req.auth.address)
       if (
         identity.registeredAt === 0n ||
-        identity.status !== 2n ||
-        identity.role !== BigInt(roleMap[req.auth.role])
+        identity.role !== BigInt(roleMap[req.auth.role]) ||
+        ![1n, 2n].includes(identity.status) ||
+        (identity.status === 1n && req.auth.role === 'patient')
       ) {
         res.status(403).json({ error: 'A identidade não está mais autorizada.' })
         return
       }
 
+      const identityStatus = identity.status === 1n ? 'pending' : 'validated'
       const user = db.prepare(`
         SELECT address, role, name, email, crm, specialty, cnpj
         FROM users
@@ -238,6 +343,7 @@ export function createApp({
       }
       res.json({
         ...user,
+        identityStatus,
         expiresAt: req.auth.expiresAt,
       })
     } catch {
@@ -249,6 +355,302 @@ export function createApp({
     const authorization = req.headers.authorization || ''
     sessions.delete(authorization.slice(7))
     res.status(204).send()
+  })
+
+  async function getIdentity(address) {
+    if (!registry) {
+      return { error: 'A blockchain local não está configurada.', status: 503 }
+    }
+    try {
+      return { identity: await registry.getIdentity(address) }
+    } catch {
+      return {
+        error: 'Não foi possível validar a identidade na blockchain.',
+        status: 502,
+      }
+    }
+  }
+
+  function isValidatedIdentity(identity, role) {
+    return identity.registeredAt !== 0n &&
+      identity.role === BigInt(roleMap[role]) &&
+      identity.status === 2n
+  }
+
+  app.post(
+    '/api/documents',
+    requireSession,
+    requireRoles('lab', 'doctor'),
+    express.raw({
+      type: 'application/octet-stream',
+      limit: maxBlobBytes,
+      inflate: false,
+    }),
+    async (req, res) => {
+      if (!req.is('application/octet-stream') || !Buffer.isBuffer(req.body)) {
+        res.status(400).json({ error: 'O corpo deve ser um blob application/octet-stream.' })
+        return
+      }
+
+      const patient = normalizeAddress(req.get('X-Patient'))
+      const category = req.get('X-Category')
+      const suppliedHash = req.get('X-Content-Hash')
+      if (!patient) {
+        res.status(400).json({ error: 'Endereço do paciente inválido.' })
+        return
+      }
+      if (!Object.hasOwn(categoryMap, category)) {
+        res.status(400).json({ error: 'Categoria inválida.' })
+        return
+      }
+      if (!/^0x[0-9a-fA-F]{64}$/.test(suppliedHash || '')) {
+        res.status(400).json({ error: 'Hash do conteúdo inválido.' })
+        return
+      }
+      if (
+        (req.auth.role === 'lab' && category !== 'exam') ||
+        (req.auth.role === 'doctor' && category === 'exam')
+      ) {
+        res.status(403).json({ error: 'Perfil sem permissão para esta categoria.' })
+        return
+      }
+      if (req.body.length < 29 || req.body[0] !== 0x01) {
+        res.status(400).json({ error: 'O blob cifrado possui formato ou versão inválida.' })
+        return
+      }
+
+      const uploaderResult = await getIdentity(req.auth.address)
+      if (uploaderResult.error) {
+        res.status(uploaderResult.status).json({ error: uploaderResult.error })
+        return
+      }
+      if (!isValidatedIdentity(uploaderResult.identity, req.auth.role)) {
+        res.status(403).json({ error: 'A identidade do remetente não está validada.' })
+        return
+      }
+
+      const patientResult = await getIdentity(patient)
+      if (patientResult.error) {
+        res.status(patientResult.status).json({ error: patientResult.error })
+        return
+      }
+      if (patientResult.identity.registeredAt === 0n) {
+        res.status(404).json({ error: 'Paciente não encontrado na blockchain.' })
+        return
+      }
+      if (!isValidatedIdentity(patientResult.identity, 'patient')) {
+        res.status(403).json({ error: 'O paciente não está validado na blockchain.' })
+        return
+      }
+
+      const contentHash =
+        `0x${crypto.createHash('sha256').update(req.body).digest('hex')}`
+      if (contentHash !== suppliedHash.toLowerCase()) {
+        res.status(400).json({ error: 'O hash declarado não corresponde ao blob.' })
+        return
+      }
+      if (db.prepare('SELECT 1 FROM documents WHERE content_hash = ?').get(contentHash)) {
+        res.status(409).json({ error: 'Já existe um documento com este hash.' })
+        return
+      }
+
+      const id = crypto.randomUUID()
+      let storageRef
+      try {
+        storageRef = await storage.put(id, req.body)
+      } catch {
+        res.status(500).json({ error: 'Não foi possível armazenar o blob cifrado.' })
+        return
+      }
+
+      try {
+        db.transaction(() => {
+          if (db.prepare('SELECT 1 FROM documents WHERE content_hash = ?').get(contentHash)) {
+            const error = new Error('Hash duplicado.')
+            error.code = 'DOCUMENT_HASH_CONFLICT'
+            throw error
+          }
+          db.prepare(`
+            INSERT INTO documents (
+              id, record_id, patient, uploader, category, storage_ref,
+              content_hash, mime, size, status
+            ) VALUES (?, NULL, ?, ?, ?, ?, ?, 'application/octet-stream', ?, 'pending')
+          `).run(
+            id,
+            patient,
+            req.auth.address,
+            category,
+            storageRef,
+            contentHash,
+            req.body.length,
+          )
+        }).immediate()
+      } catch (error) {
+        try {
+          await storage.remove(storageRef)
+        } catch {
+          res.status(500).json({ error: 'Não foi possível concluir o armazenamento do documento.' })
+          return
+        }
+        if (error?.code === 'DOCUMENT_HASH_CONFLICT') {
+          res.status(409).json({ error: 'Já existe um documento com este hash.' })
+          return
+        }
+        res.status(500).json({ error: 'Não foi possível registrar o documento.' })
+        return
+      }
+
+      res.status(201).json({ id, storageRef, contentHash, size: req.body.length })
+    },
+  )
+
+  app.post('/api/documents/:id/confirm', requireSession, async (req, res) => {
+    if (!isUuidV4(req.params.id)) {
+      res.status(400).json({ error: 'Identificador de documento inválido.' })
+      return
+    }
+
+    const { recordId, wrappedKey } = req.body || {}
+    if (
+      typeof recordId !== 'string' ||
+      !/^[1-9]\d*$/.test(recordId) ||
+      recordId.length > 78 ||
+      BigInt(recordId) > (1n << 256n) - 1n
+    ) {
+      res.status(400).json({ error: 'Identificador do registro on-chain inválido.' })
+      return
+    }
+    if (
+      !wrappedKey ||
+      typeof wrappedKey !== 'object' ||
+      Array.isArray(wrappedKey) ||
+      wrappedKey.v !== 1 ||
+      !decodeBase64(wrappedKey.ephemeralPub, 32) ||
+      !decodeBase64(wrappedKey.iv, 12) ||
+      !decodeBase64(wrappedKey.wrappedKey, 48)
+    ) {
+      res.status(400).json({ error: 'Chave embrulhada inválida.' })
+      return
+    }
+
+    const document = db.prepare(`
+      SELECT id, record_id, patient, uploader, category, storage_ref, content_hash, status
+      FROM documents
+      WHERE id = ?
+    `).get(req.params.id)
+    if (!document) {
+      res.status(404).json({ error: 'Documento não encontrado.' })
+      return
+    }
+    if (document.uploader !== req.auth.address) {
+      res.status(403).json({ error: 'Somente o remetente pode confirmar o documento.' })
+      return
+    }
+    if (document.status === 'confirmed') {
+      if (document.record_id === BigInt(recordId).toString()) {
+        res.status(200).json({
+          id: document.id,
+          recordId: document.record_id,
+          status: document.status,
+        })
+      } else {
+        res.status(409).json({ error: 'O documento já foi confirmado com outro registro.' })
+      }
+      return
+    }
+    if (document.status !== 'pending') {
+      res.status(409).json({ error: 'O documento não está pendente de confirmação.' })
+      return
+    }
+
+    const uploaderResult = await getIdentity(req.auth.address)
+    if (uploaderResult.error) {
+      res.status(uploaderResult.status).json({ error: uploaderResult.error })
+      return
+    }
+    if (!isValidatedIdentity(uploaderResult.identity, req.auth.role)) {
+      res.status(403).json({ error: 'A identidade do remetente não está validada.' })
+      return
+    }
+    if (!medicalRecords) {
+      res.status(503).json({ error: 'O contrato de registros médicos não está configurado.' })
+      return
+    }
+
+    let record
+    try {
+      record = await medicalRecords.getRecord(recordId)
+    } catch {
+      res.status(502).json({ error: 'Não foi possível consultar o registro na blockchain.' })
+      return
+    }
+    if (!record || BigInt(record.id) === 0n) {
+      res.status(404).json({ error: 'Registro não encontrado na blockchain.' })
+      return
+    }
+    if (
+      normalizeAddress(record.author) !== document.uploader ||
+      normalizeAddress(record.patient) !== document.patient ||
+      BigInt(record.category) !== categoryMap[document.category] ||
+      String(record.contentHash).toLowerCase() !== document.content_hash ||
+      String(record.storageRef) !== document.storage_ref
+    ) {
+      res.status(400).json({ error: 'O registro on-chain não corresponde ao documento.' })
+      return
+    }
+
+    try {
+      db.transaction(() => {
+        const currentDocument = db.prepare(`
+          SELECT record_id, status
+          FROM documents
+          WHERE id = ?
+        `).get(document.id)
+        if (currentDocument.status === 'confirmed') {
+          if (currentDocument.record_id === BigInt(recordId).toString()) return
+          const error = new Error('Registro divergente.')
+          error.code = 'DOCUMENT_ALREADY_CONFIRMED'
+          throw error
+        }
+
+        db.prepare(`
+          INSERT INTO wrapped_keys (
+            document_id, recipient, ephemeral_pub, iv, wrapped_key, grant_id
+          ) VALUES (?, ?, ?, ?, ?, NULL)
+        `).run(
+          document.id,
+          document.patient,
+          wrappedKey.ephemeralPub,
+          wrappedKey.iv,
+          wrappedKey.wrappedKey,
+        )
+        db.prepare(`
+          UPDATE documents
+          SET record_id = ?, status = 'confirmed', confirmed_at = unixepoch()
+          WHERE id = ? AND status = 'pending'
+        `).run(BigInt(recordId).toString(), document.id)
+      }).immediate()
+    } catch (error) {
+      if (
+        error?.code === 'SQLITE_CONSTRAINT_UNIQUE' ||
+        error?.code === 'SQLITE_CONSTRAINT_PRIMARYKEY'
+      ) {
+        res.status(409).json({ error: 'Este registro já está associado a outro documento.' })
+        return
+      }
+      if (error?.code === 'DOCUMENT_ALREADY_CONFIRMED') {
+        res.status(409).json({ error: 'O documento já foi confirmado com outro registro.' })
+        return
+      }
+      res.status(500).json({ error: 'Não foi possível confirmar o documento.' })
+      return
+    }
+
+    res.status(200).json({
+      id: document.id,
+      recordId: BigInt(recordId).toString(),
+      status: 'confirmed',
+    })
   })
 
   function parseUserPayload(req, res) {
@@ -423,6 +825,47 @@ export function createApp({
     })
   })
 
+  app.get('/api/users/pending', requireSession, requireRoles('admin'), async (req, res) => {
+    if (!registry) {
+      res.status(503).json({ error: 'A blockchain local não está configurada.' })
+      return
+    }
+
+    try {
+      const owner = await registry.owner()
+      if (owner.toLowerCase() !== req.auth.address) {
+        sessions.delete(req.auth.token)
+        res.status(403).json({ error: 'A conta administradora foi alterada.' })
+        return
+      }
+    } catch {
+      res.status(502).json({ error: 'Não foi possível validar a conta administradora.' })
+      return
+    }
+
+    const users = db.prepare(`
+      SELECT address, role, name, email, cpf, cnpj, crm, specialty, created_at
+      FROM users
+      WHERE role IN ('doctor', 'lab')
+      ORDER BY created_at DESC
+    `).all()
+
+    const pending = []
+    for (const user of users) {
+      try {
+        const identity = await registry.getIdentity(user.address)
+        if (identity.registeredAt !== 0n && identity.status === 1n) {
+          pending.push(user)
+        }
+      } catch {
+        res.status(502).json({ error: 'Não foi possível consultar os cadastros pendentes.' })
+        return
+      }
+    }
+
+    res.json({ users: pending })
+  })
+
   app.get('/api/users/:address', requireSession, (req, res) => {
     if (req.auth.role !== 'patient') {
       res.status(403).json({ error: 'Este recurso exige perfil de paciente.' })
@@ -453,6 +896,14 @@ export function createApp({
     }
 
     res.json(user)
+  })
+
+  app.use((error, _req, res, next) => {
+    if (error?.type === 'entity.too.large' || error?.status === 413) {
+      res.status(413).json({ error: 'O blob excede o limite permitido.' })
+      return
+    }
+    next(error)
   })
 
   return app

@@ -2,28 +2,16 @@
 pragma solidity ^0.8.20;
 
 import "./HealthRegistry.sol";
-
-interface IAccessGrants {
-    function healthRegistry() external view returns (address);
-    function medicalRecords() external view returns (address);
-    function hasPermission(
-        address patient,
-        address grantee,
-        uint8 category,
-        uint8 permission
-    ) external view returns (bool);
-}
+import "./HealthTypes.sol";
+import "./IAccessGrants.sol";
+import "./AuditLog.sol";
 
 contract MedicalRecords {
-    enum Category { Exam, Diagnosis, Prescription }
-
-    uint8 private constant WRITE_PERMISSION = 2;
-
     struct Record {
         uint256 id;
         address patient;
         address author;
-        Category category;
+        HealthTypes.Category category;
         bytes32 contentHash;
         string storageRef;
         uint64 createdAt;
@@ -31,8 +19,11 @@ contract MedicalRecords {
         bool superseded;
     }
 
+    uint8 private constant WRITE = 2;
+
     HealthRegistry public immutable healthRegistry;
-    IAccessGrants public accessGrants;
+    IAccessGrants public immutable accessGrants;
+    AuditLog public immutable auditLog;
 
     mapping(uint256 => Record) private records;
     mapping(address => uint256[]) private patientRecordIds;
@@ -43,64 +34,48 @@ contract MedicalRecords {
         uint256 indexed id,
         address indexed patient,
         address indexed author,
-        Category category,
+        HealthTypes.Category category,
         bytes32 contentHash,
         string storageRef,
         uint64 createdAt,
         uint256 replaces
     );
     event RecordCorrected(uint256 indexed originalId, uint256 indexed correctionId);
-    event AccessGrantsConfigured(address indexed accessGrants);
 
     error InvalidRegistry();
+    error InvalidAccessGrants();
+    error InvalidAuditLog();
     error InvalidPatient();
     error InvalidAuthor();
+    error InvalidCategory();
+    error MissingWritePermission();
     error InvalidHash();
     error InvalidStorageRef();
     error RecordNotFound();
     error RecordAlreadySuperseded();
-    error UnauthorizedConfiguration();
-    error InvalidAccessGrants();
-    error AccessGrantsNotConfigured();
-    error InvalidCategory();
-    error AccessDenied();
 
-    constructor(address registryAddress) {
-        if (registryAddress == address(0)) revert InvalidRegistry();
+    constructor(address registryAddress, address accessGrantsAddress, address auditLogAddress) {
+        if (registryAddress.code.length == 0) revert InvalidRegistry();
+        if (accessGrantsAddress.code.length == 0) revert InvalidAccessGrants();
+        if (auditLogAddress.code.length == 0) revert InvalidAuditLog();
         healthRegistry = HealthRegistry(registryAddress);
-    }
-
-    function setAccessGrants(address grantsAddress) external {
-        if (msg.sender != healthRegistry.owner()) revert UnauthorizedConfiguration();
-        if (address(accessGrants) != address(0)) revert InvalidAccessGrants();
-        if (grantsAddress.code.length == 0) revert InvalidAccessGrants();
-
-        IAccessGrants grants = IAccessGrants(grantsAddress);
-        if (
-            grants.healthRegistry() != address(healthRegistry)
-            || grants.medicalRecords() != address(this)
-        ) {
-            revert InvalidAccessGrants();
-        }
-
-        accessGrants = grants;
-        emit AccessGrantsConfigured(grantsAddress);
+        accessGrants = IAccessGrants(accessGrantsAddress);
+        auditLog = AuditLog(auditLogAddress);
     }
 
     function addRecord(
         address patient,
-        Category category,
+        HealthTypes.Category category,
         bytes32 contentHash,
         string calldata storageRef
     ) external returns (uint256) {
-        if (!healthRegistry.isValidated(patient, HealthRegistry.Role.Patient)) {
-            revert InvalidPatient();
-        }
-        _requireAuthorPermission(patient, msg.sender, category);
+        _requireWriteAuthorization(patient, msg.sender, category);
         if (contentHash == bytes32(0)) revert InvalidHash();
         if (bytes(storageRef).length == 0) revert InvalidStorageRef();
 
-        return _createRecord(patient, msg.sender, category, contentHash, storageRef, 0);
+        uint256 recordId = _createRecord(patient, msg.sender, category, contentHash, storageRef, 0);
+        auditLog.record(patient, msg.sender, AuditLog.Action.RecordAdded, recordId);
+        return recordId;
     }
 
     function correctRecord(
@@ -111,8 +86,9 @@ contract MedicalRecords {
         Record storage original = records[recordId];
         if (original.id == 0) revert RecordNotFound();
         if (original.author != msg.sender) revert InvalidAuthor();
-        _requireAuthorPermission(original.patient, msg.sender, original.category);
         if (original.superseded) revert RecordAlreadySuperseded();
+
+        _requireWriteAuthorization(original.patient, msg.sender, original.category);
         if (contentHash == bytes32(0)) revert InvalidHash();
         if (bytes(storageRef).length == 0) revert InvalidStorageRef();
 
@@ -128,6 +104,18 @@ contract MedicalRecords {
         );
 
         emit RecordCorrected(recordId, correctionId);
+        auditLog.record(
+            original.patient,
+            msg.sender,
+            AuditLog.Action.RecordAdded,
+            correctionId
+        );
+        auditLog.record(
+            original.patient,
+            msg.sender,
+            AuditLog.Action.RecordCorrected,
+            correctionId
+        );
         return correctionId;
     }
 
@@ -143,10 +131,33 @@ contract MedicalRecords {
         return _recordCount;
     }
 
+    function _requireWriteAuthorization(
+        address patient,
+        address author,
+        HealthTypes.Category category
+    ) private view {
+        if (!healthRegistry.isValidated(patient, HealthRegistry.Role.Patient)) {
+            revert InvalidPatient();
+        }
+
+        if (healthRegistry.isValidated(author, HealthRegistry.Role.Lab)) {
+            if (category != HealthTypes.Category.Exam) revert InvalidCategory();
+            return;
+        }
+
+        if (!healthRegistry.isValidated(author, HealthRegistry.Role.Doctor)) {
+            revert InvalidAuthor();
+        }
+        if (category == HealthTypes.Category.Exam) revert InvalidCategory();
+        if (!accessGrants.hasPermission(patient, author, category, WRITE)) {
+            revert MissingWritePermission();
+        }
+    }
+
     function _createRecord(
         address patient,
         address author,
-        Category category,
+        HealthTypes.Category category,
         bytes32 contentHash,
         string calldata storageRef,
         uint256 replaces
@@ -178,25 +189,5 @@ contract MedicalRecords {
             replaces
         );
         return recordId;
-    }
-
-    function _requireAuthorPermission(
-        address patient,
-        address author,
-        Category category
-    ) private view {
-        bool isDoctor = healthRegistry.isValidated(author, HealthRegistry.Role.Doctor);
-        bool isLab = healthRegistry.isValidated(author, HealthRegistry.Role.Lab);
-        if (!isDoctor && !isLab) revert InvalidAuthor();
-        if ((isDoctor && category == Category.Exam) || (isLab && category != Category.Exam)) {
-            revert InvalidCategory();
-        }
-
-        if (isDoctor) {
-            if (address(accessGrants) == address(0)) revert AccessGrantsNotConfigured();
-            if (!accessGrants.hasPermission(patient, author, uint8(category), WRITE_PERMISSION)) {
-                revert AccessDenied();
-            }
-        }
     }
 }
