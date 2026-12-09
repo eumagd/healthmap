@@ -66,6 +66,20 @@ export async function getDocumentKey({ token, recordId }) {
   return result
 }
 
+export async function getDocumentBlob({ token, recordId }) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/documents/${encodeURIComponent(recordId.toString())}/blob`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  )
+  if (!response.ok) {
+    const result = await readJson(response)
+    throw new Error(result.error || 'Não foi possível baixar o documento cifrado.')
+  }
+  return new Uint8Array(await response.arrayBuffer())
+}
+
 export async function shareDocumentKey({
   token,
   recordId,

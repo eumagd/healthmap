@@ -1,23 +1,73 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import PhysicianLayout from '../components/PhysicianLayout.jsx'
-import { loadPhysicianWorkspace } from '../services/physicianRecords.js'
+import {
+  decryptPhysicianRecord,
+  loadPhysicianWorkspace,
+} from '../services/physicianRecords.js'
 import matchesSearch from '../utils/matchesSearch.js'
 import './PhysicianPatientHistoryPage.css'
+
+function safeFileName(value, recordId) {
+  if (typeof value !== 'string') return `documento-${recordId}`
+  const sanitized = Array.from(value, (character) => {
+    const code = character.charCodeAt(0)
+    return '<>:"/\\|?*'.includes(character) || code <= 31 || code === 127
+      ? '_'
+      : character
+  })
+    .join('')
+    .trim()
+    .slice(0, 120)
+  return sanitized && sanitized !== '.' && sanitized !== '..'
+    ? sanitized
+    : `documento-${recordId}`
+}
+
+function getSafeMimeType(value) {
+  const allowedTypes = new Set([
+    'application/pdf',
+    'image/jpeg',
+    'image/png',
+    'image/webp',
+  ])
+  return typeof value === 'string' && allowedTypes.has(value.toLowerCase())
+    ? value.toLowerCase()
+    : 'application/octet-stream'
+}
 
 function PhysicianPatientHistoryPage() {
   const { patientId } = useParams()
   const [searchValue, setSearchValue] = useState('')
   const [notice, setNotice] = useState('')
+  const [documentError, setDocumentError] = useState('')
+  const [openingRecordId, setOpeningRecordId] = useState('')
+  const [openedDocument, setOpenedDocument] = useState(null)
   const [patient, setPatient] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
   const [pageError, setPageError] = useState('')
+
+  useEffect(() => {
+    if (!openedDocument) return undefined
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setOpenedDocument(null)
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown)
+      if (openedDocument.downloadUrl) {
+        URL.revokeObjectURL(openedDocument.downloadUrl)
+      }
+    }
+  }, [openedDocument])
 
   useEffect(() => {
     let isCurrent = true
     setIsLoading(true)
     setPageError('')
     setPatient(null)
+    setDocumentError('')
+    setOpenedDocument(null)
     loadPhysicianWorkspace(patientId)
       .then((patients) => {
         if (isCurrent) setPatient(patients[0] || null)
@@ -43,6 +93,51 @@ function PhysicianPatientHistoryPage() {
       record.author,
     ),
   )
+
+  async function handleOpenDocument(record) {
+    setDocumentError('')
+    setOpeningRecordId(record.id)
+    let decrypted
+    let downloadUrl
+    let keepDownloadUrl = false
+    try {
+      decrypted = await decryptPhysicianRecord({
+        patientAddress: patient.address,
+        recordId: record.id,
+      })
+      const mimeType = decrypted.header.mimeType === 'text/plain'
+        ? 'text/plain'
+        : getSafeMimeType(decrypted.header.mimeType)
+      const isPlainText = mimeType === 'text/plain'
+      const textContent = isPlainText
+        ? new TextDecoder('utf-8', { fatal: true }).decode(decrypted.bytes)
+        : null
+      if (!isPlainText) {
+        downloadUrl = URL.createObjectURL(
+          new Blob([decrypted.bytes], { type: mimeType }),
+        )
+      }
+      setOpenedDocument({
+        title:
+          typeof decrypted.header.title === 'string' && decrypted.header.title.trim()
+            ? decrypted.header.title
+            : record.description,
+        fileName: safeFileName(decrypted.header.fileName, record.id),
+        mimeType,
+        textContent,
+        downloadUrl,
+      })
+      keepDownloadUrl = Boolean(downloadUrl)
+    } catch (error) {
+      setDocumentError(error.message || `Não foi possível abrir o registro #${record.id}.`)
+    } finally {
+      decrypted?.bytes.fill(0)
+      if (downloadUrl && !keepDownloadUrl) {
+        URL.revokeObjectURL(downloadUrl)
+      }
+      setOpeningRecordId('')
+    }
+  }
 
   if (isLoading || pageError || !patient) {
     return (
@@ -103,6 +198,12 @@ function PhysicianPatientHistoryPage() {
         escopos e permissões de cada grant são exibidos abaixo.
       </p>
 
+      {documentError && (
+        <p className="physician-document-error" role="alert">
+          {documentError}
+        </p>
+      )}
+
       <div className="physician-patient-grid">
         <section
           aria-labelledby="authorized-records-title"
@@ -133,13 +234,16 @@ function PhysicianPatientHistoryPage() {
                     </td>
                     <td>{record.author}</td>
                     <td>
-                      <span
-                        aria-disabled="true"
-                        className="physician-view-record is-disabled"
-                        title="A consulta do arquivo depende da integração de compartilhamento de chaves."
+                      <button
+                        className="physician-view-record"
+                        disabled={Boolean(openingRecordId)}
+                        onClick={() => handleOpenDocument(record)}
+                        type="button"
                       >
-                        Conteúdo cifrado
-                      </span>
+                        {openingRecordId === record.id
+                          ? 'Descriptografando…'
+                          : 'Abrir documento'}
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -157,9 +261,8 @@ function PhysicianPatientHistoryPage() {
           </div>
 
           <p className="physician-restricted-records">
-            A autorização on-chain permite consultar os metadados acima. A
-            abertura do conteúdo clínico cifrado ainda depende do compartilhamento
-            seguro da chave do documento.
+            A permissão de leitura é revalidada na blockchain e pela API antes de
+            cada abertura. O conteúdo é descriptografado localmente no navegador.
           </p>
         </section>
 
@@ -192,6 +295,48 @@ function PhysicianPatientHistoryPage() {
           </aside>
         </div>
       </div>
+
+      {openedDocument && (
+        <div className="physician-document-overlay">
+          <section
+            aria-labelledby="physician-document-title"
+            aria-modal="true"
+            className="physician-document-dialog"
+            role="dialog"
+          >
+            <header>
+              <div>
+                <h2 id="physician-document-title">{openedDocument.title}</h2>
+                <p>
+                  Documento descriptografado localmente · {openedDocument.fileName}
+                </p>
+              </div>
+              <button
+                aria-label="Fechar documento"
+                autoFocus
+                className="physician-document-close"
+                onClick={() => setOpenedDocument(null)}
+                type="button"
+              >
+                Fechar
+              </button>
+            </header>
+            {openedDocument.textContent !== null ? (
+              <pre className="physician-document-text">
+                {openedDocument.textContent}
+              </pre>
+            ) : (
+              <a
+                className="physician-document-download"
+                download={openedDocument.fileName}
+                href={openedDocument.downloadUrl}
+              >
+                Baixar documento descriptografado
+              </a>
+            )}
+          </section>
+        </div>
+      )}
     </PhysicianLayout>
   )
 }

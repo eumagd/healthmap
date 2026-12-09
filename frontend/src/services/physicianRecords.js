@@ -1,7 +1,20 @@
 import { BrowserProvider, Contract, getAddress, getBytes, isAddress } from 'ethers'
 import { getStoredSession } from './auth.js'
-import { encryptBlob, generateDek, wrapKey } from './crypto.js'
-import { confirmDocument, uploadDocument } from './api.js'
+import {
+  bytesToHex,
+  decryptBlob,
+  deriveKeyPair,
+  encryptBlob,
+  generateDek,
+  unwrapKey,
+  wrapKey,
+} from './crypto.js'
+import {
+  confirmDocument,
+  getDocumentBlob,
+  getDocumentKey,
+  uploadDocument,
+} from './api.js'
 import AccessGrantsArtifact from '../contracts/AccessGrants.json'
 import HealthRegistryArtifact from '../contracts/HealthRegistry.json'
 import MedicalRecordsArtifact from '../contracts/MedicalRecords.json'
@@ -11,6 +24,7 @@ const READ = 1
 const WRITE = 2
 const categoryLabels = ['Exame', 'Diagnóstico', 'Prescrição']
 const categoryNames = ['Exames', 'Diagnósticos', 'Prescrições']
+const categorySlugs = ['exam', 'diagnosis', 'prescription']
 
 function getDoctorSession() {
   const session = getStoredSession()
@@ -202,6 +216,128 @@ export async function loadPhysicianWorkspace(
   }
 
   return patients
+}
+
+export async function decryptPhysicianRecord({ patientAddress, recordId }) {
+  const normalizedPatient = normalizePatientAddress(patientAddress)
+  const context = await getDoctorContext({ requestAccounts: true })
+  const record = await context.medicalRecords.getRecord(recordId)
+  if (getAddress(record.patient) !== normalizedPatient) {
+    throw new Error('O registro não pertence ao paciente selecionado.')
+  }
+
+  const category = Number(record.category)
+  const categorySlug = categorySlugs[category]
+  if (!categorySlug) {
+    throw new Error('A categoria deste registro não é válida.')
+  }
+
+  const grants = await loadActiveGrants(context, normalizedPatient)
+  let hasReadAccess = false
+  for (const grant of grants) {
+    if (
+      (grant.permissions & READ) === 0 ||
+      (grant.categoriesMask & (1 << category)) === 0
+    ) {
+      continue
+    }
+    hasReadAccess = await context.accessGrants.checkAccess(
+      grant.id,
+      context.doctorAddress,
+      recordId,
+      category,
+      READ,
+    )
+    if (hasReadAccess) break
+  }
+  if (!hasReadAccess) {
+    throw new Error('Não há uma permissão de leitura ativa para este registro.')
+  }
+
+  const doctorIdentity = await context.healthRegistry.getIdentity(context.doctorAddress)
+  if (
+    doctorIdentity.registeredAt === 0n ||
+    BigInt(doctorIdentity.role) !== 2n ||
+    BigInt(doctorIdentity.status) !== 2n
+  ) {
+    throw new Error('A carteira conectada não está validada como médico.')
+  }
+
+  let keyPair
+  let registeredPublicKey
+  let dek
+  let encryptedBlob
+  let decryptedDocument
+  let returningDocument = false
+  try {
+    keyPair = await deriveKeyPair(context.signer)
+    registeredPublicKey = getBytes(doctorIdentity.encPublicKey)
+    if (
+      registeredPublicKey.length !== 32 ||
+      registeredPublicKey.every((byte) => byte === 0) ||
+      keyPair.publicKey.some((byte, index) => byte !== registeredPublicKey[index])
+    ) {
+      throw new Error(
+        'A chave de criptografia desta carteira não corresponde à chave cadastrada para o médico.',
+      )
+    }
+
+    const expectedHash = String(record.contentHash).toLowerCase()
+    const [documentKey, downloadedBlob] = await Promise.all([
+      getDocumentKey({
+        token: context.session.token,
+        recordId,
+      }),
+      getDocumentBlob({
+        token: context.session.token,
+        recordId,
+      }),
+    ])
+    if (!documentKey) {
+      throw new Error('O documento cifrado correspondente não foi encontrado.')
+    }
+    if (
+      documentKey.recordId !== recordId.toString() ||
+      documentKey.category !== categorySlug ||
+      documentKey.contentHash.toLowerCase() !== expectedHash
+    ) {
+      throw new Error('Os metadados do documento não correspondem à blockchain.')
+    }
+
+    encryptedBlob = downloadedBlob
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', encryptedBlob))
+    try {
+      if (`0x${bytesToHex(digest)}` !== expectedHash) {
+        throw new Error('O hash do documento baixado não corresponde à blockchain.')
+      }
+    } finally {
+      digest.fill(0)
+    }
+
+    dek = await unwrapKey({
+      wrapped: documentKey.wrappedKey,
+      recipientPrivateKey: keyPair.privateKey,
+      recipientAddress: context.doctorAddress,
+      contentHash: expectedHash,
+    })
+    decryptedDocument = await decryptBlob({
+      dek,
+      blob: encryptedBlob,
+      patientAddress: normalizedPatient,
+      category: categorySlug,
+    })
+    returningDocument = true
+    return decryptedDocument
+  } finally {
+    keyPair?.privateKey.fill(0)
+    keyPair?.publicKey.fill(0)
+    registeredPublicKey?.fill(0)
+    dek?.fill(0)
+    encryptedBlob?.fill(0)
+    if (!returningDocument) {
+      decryptedDocument?.bytes.fill(0)
+    }
+  }
 }
 
 export async function submitPhysicianRecord({

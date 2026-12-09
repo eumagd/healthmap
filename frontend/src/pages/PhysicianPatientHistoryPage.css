@@ -109,14 +109,86 @@
   background: var(--hm-green-light);
 }
 
-.physician-view-record.is-disabled {
+.physician-view-record:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.physician-document-error {
+  padding: 10px 12px;
+  border: 1px solid #e8b8b8;
+  border-radius: var(--hm-radius);
+  background: #fff0f0;
+  color: #8b2525;
+  font-size: 13px;
+}
+
+.physician-document-overlay {
+  position: fixed;
+  z-index: 20;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(18 31 39 / 58%);
+}
+
+.physician-document-dialog {
+  width: min(680px, 100%);
+  max-height: min(80vh, 760px);
+  overflow: auto;
+  padding: 22px;
+  border-radius: var(--hm-radius);
+  background: #fff;
+  box-shadow: 0 18px 56px rgb(0 0 0 / 24%);
+}
+
+.physician-document-dialog > header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--hm-border);
+}
+
+.physician-document-dialog h2 {
+  margin: 0;
+  font-size: 19px;
+}
+
+.physician-document-dialog header p {
+  margin: 5px 0 0;
+  color: var(--hm-text-muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.physician-document-close,
+.physician-document-download {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid #b9ccd3;
+  border-radius: var(--hm-radius);
+  background: #fff;
+  color: var(--hm-green-hover);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.physician-document-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font: inherit;
+  line-height: 1.6;
+}
+
+.physician-document-download {
   display: inline-flex;
-  min-height: 30px;
   align-items: center;
-  padding: 0 10px;
-  background: #e8edf0;
-  color: #55656f;
-  cursor: not-allowed;
+  margin-top: 18px;
 }
 
 .physician-empty-cell {
@@ -240,6 +312,10 @@
 
   .physician-new-record {
     width: 100%;
+  }
+
+  .physician-document-dialog {
+    padding: 16px;
   }
 
   .physician-card {
