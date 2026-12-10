@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { BrowserProvider, Contract, getAddress, getBytes } from 'ethers'
 import PatientLayout from '../components/PatientLayout.jsx'
 import { getStoredSession } from '../services/auth.js'
-import { getDocumentKey } from '../services/api.js'
+import { getDocumentKey, getUserProfile } from '../services/api.js'
 import { deriveKeyPair } from '../services/crypto.js'
 import { shareDocumentKeys } from '../services/patientDocumentSharing.js'
 import AccessGrantsArtifact from '../contracts/AccessGrants.json'
@@ -123,9 +123,13 @@ function PatientAuthorizationsPage() {
       const items = await Promise.all(
         events.map(async (event) => {
           const grantId = event.args.grantId
-          const [grant, recordIds] = await Promise.all([
+          const [grant, recordIds, doctor] = await Promise.all([
             grantsContract.getGrant(grantId),
             grantsContract.getGrantRecordIds(grantId),
+            getUserProfile({
+              token: session.token,
+              address: event.args.grantee,
+            }),
           ])
           const categoriesMask = BigInt(grant.categoriesMask)
           const permissionsMask = BigInt(grant.permissions)
@@ -142,8 +146,9 @@ function PatientAuthorizationsPage() {
 
           return {
             id: grant.id.toString(),
-            professional: grant.grantee,
-            specialty: 'Carteira do médico',
+            professional: doctor.name,
+            specialty: doctor.specialty || 'Médico',
+            address: getAddress(grant.grantee),
             documents: scopeLabel,
             permissionsMask: Number(permissionsMask),
             permissions: permissionLabels,
@@ -266,7 +271,7 @@ function PatientAuthorizationsPage() {
         grantsContract.getGrant(grantId),
         grantsContract.isGrantActive(grantId),
       ])
-      const doctorAddress = getAddress(authorization.professional)
+      const doctorAddress = getAddress(authorization.address)
       if (
         !isActive ||
         getAddress(grant.patient) !== patientAddress ||

@@ -1,9 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { BrowserProvider, Contract, getAddress, getBytes, isAddress } from 'ethers'
 import { Link } from 'react-router-dom'
 import PatientLayout from '../components/PatientLayout.jsx'
 import { getStoredSession } from '../services/auth.js'
-import { getDocumentKey } from '../services/api.js'
+import { getDocumentKey, searchDoctors } from '../services/api.js'
 import { deriveKeyPair, unwrapKey } from '../services/crypto.js'
 import { shareDocumentKeys } from '../services/patientDocumentSharing.js'
 import AccessGrantsArtifact from '../contracts/AccessGrants.json'
@@ -69,6 +69,11 @@ function PatientShareHistoryPage() {
   const [notice, setNotice] = useState('')
   const [formError, setFormError] = useState('')
   const [doctorAddress, setDoctorAddress] = useState('')
+  const [doctorQuery, setDoctorQuery] = useState('')
+  const [doctorResults, setDoctorResults] = useState([])
+  const [selectedDoctor, setSelectedDoctor] = useState(null)
+  const [doctorSearchError, setDoctorSearchError] = useState('')
+  const [isSearchingDoctors, setIsSearchingDoctors] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [selectedDocuments, setSelectedDocuments] = useState({
     exames: false,
@@ -80,6 +85,41 @@ function PatientShareHistoryPage() {
     write: false,
   })
   const [accessPeriod, setAccessPeriod] = useState('7')
+
+  useEffect(() => {
+    const query = doctorQuery.trim()
+    if (query.length < 2 || selectedDoctor) {
+      setDoctorResults([])
+      setDoctorSearchError('')
+      setIsSearchingDoctors(false)
+      return undefined
+    }
+
+    let isCurrent = true
+    const timeout = window.setTimeout(async () => {
+      const session = getStoredSession()
+      if (!session?.token) {
+        setDoctorSearchError('Sessão expirada. Conecte-se novamente.')
+        return
+      }
+
+      setIsSearchingDoctors(true)
+      setDoctorSearchError('')
+      try {
+        const users = await searchDoctors({ token: session.token, query })
+        if (isCurrent) setDoctorResults(users)
+      } catch (error) {
+        if (isCurrent) setDoctorSearchError(error.message)
+      } finally {
+        if (isCurrent) setIsSearchingDoctors(false)
+      }
+    }, 250)
+
+    return () => {
+      isCurrent = false
+      window.clearTimeout(timeout)
+    }
+  }, [doctorQuery, selectedDoctor])
 
   const selectedDocumentLabels = documentTypes
     .filter(({ id }) => selectedDocuments[id])
@@ -391,20 +431,69 @@ function PatientShareHistoryPage() {
           >
             <h2 id="share-doctor-title">Médico</h2>
             <label className="share-doctor-address" htmlFor="share-doctor-address">
-              Endereço da carteira do médico
+              Buscar médico por nome, especialidade ou carteira
               <input
                 autoComplete="off"
                 id="share-doctor-address"
-                onChange={(event) => setDoctorAddress(event.target.value)}
-                placeholder="0x..."
+                onChange={(event) => {
+                  setDoctorQuery(event.target.value)
+                  setDoctorAddress(event.target.value)
+                  setSelectedDoctor(null)
+                }}
+                placeholder="Ex.: Ana Souza ou 0x..."
                 required
                 spellCheck="false"
-                value={doctorAddress}
+                value={doctorQuery}
               />
             </label>
             <p className="share-field-hint">
-              O contrato só aceitará médicos cadastrados e validados.
+              A busca retorna somente médicos validados. Também é possível informar diretamente o endereço.
             </p>
+            {isSearchingDoctors && (
+              <p className="share-field-hint" role="status">
+                Buscando médicos…
+              </p>
+            )}
+            {doctorSearchError && (
+              <p className="share-form-error" role="alert">
+                {doctorSearchError}
+              </p>
+            )}
+            {doctorResults.length > 0 && (
+              <ul aria-label="Médicos encontrados" className="share-doctor-results">
+                {doctorResults.map((doctor) => (
+                  <li key={doctor.address}>
+                    <button
+                      onClick={() => {
+                        setDoctorAddress(doctor.address)
+                        setDoctorQuery(`${doctor.name} · ${doctor.specialty}`)
+                        setSelectedDoctor(doctor)
+                        setDoctorResults([])
+                      }}
+                      type="button"
+                    >
+                      <strong>{doctor.name}</strong>
+                      <span>{doctor.specialty}</span>
+                      <code>{doctor.address}</code>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {doctorQuery.trim().length >= 2 &&
+              !isSearchingDoctors &&
+              !doctorSearchError &&
+              doctorResults.length === 0 &&
+              !selectedDoctor && (
+                <p className="share-field-hint">
+                  Nenhum médico validado encontrado. Você pode informar o endereço diretamente.
+                </p>
+              )}
+            {selectedDoctor && (
+              <p className="share-doctor-selected" role="status">
+                Médico selecionado: {selectedDoctor.name} · {selectedDoctor.specialty}
+              </p>
+            )}
           </section>
 
           <section
@@ -467,7 +556,7 @@ function PatientShareHistoryPage() {
         >
           <h2 id="share-summary-title">Resumo</h2>
           <p aria-live="polite">
-            {doctorAddress.trim() || 'O médico selecionado'} terá permissão para{' '}
+            {selectedDoctor?.name || doctorAddress.trim() || 'O médico selecionado'} terá permissão para{' '}
             <strong>{permissionSummary}</strong> em{' '}
             <strong>{documentSummary}</strong> por {accessPeriod} dias.
           </p>

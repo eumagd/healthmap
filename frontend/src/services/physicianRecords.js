@@ -436,6 +436,7 @@ export async function submitPhysicianRecord({
         continue
       }
     }
+
     if (recordId === undefined) {
       throw new Error('O registro foi confirmado, mas seu identificador não foi encontrado.')
     }
@@ -459,4 +460,195 @@ export async function submitPhysicianRecord({
     patientPublicKey?.fill(0)
     clinicalBytes?.fill(0)
   }
+}
+
+async function getCorrectionRecord(context, patientAddress, recordId) {
+  if (!/^[1-9]\d*$/.test(String(recordId))) {
+    throw new Error('Identificador do registro inválido.')
+  }
+  const record = await context.medicalRecords.getRecord(BigInt(recordId))
+  if (
+    BigInt(record.id) !== BigInt(recordId) ||
+    getAddress(record.patient) !== patientAddress
+  ) {
+    throw new Error('O registro original não pertence ao paciente selecionado.')
+  }
+  if (getAddress(record.author) !== context.doctorAddress) {
+    throw new Error('Somente o autor original pode corrigir este registro.')
+  }
+  if (record.superseded) {
+    throw new Error('Este registro já foi corrigido.')
+  }
+
+  const category = Number(record.category)
+  if (![1, 2].includes(category)) {
+    throw new Error('Somente diagnósticos e prescrições podem ser corrigidos.')
+  }
+  if (
+    !(await context.accessGrants.hasPermission(
+      patientAddress,
+      context.doctorAddress,
+      category,
+      WRITE,
+    ))
+  ) {
+    throw new Error('O paciente não concedeu permissão de escrita para esta categoria.')
+  }
+  return record
+}
+
+export async function loadPhysicianCorrection({ patientAddress, recordId }) {
+  const normalizedPatient = normalizePatientAddress(patientAddress)
+  const context = await getDoctorContext()
+  const record = await getCorrectionRecord(context, normalizedPatient, recordId)
+  return {
+    id: record.id.toString(),
+    category: Number(record.category),
+    contentHash: record.contentHash,
+    createdAt: Number(record.createdAt),
+    replaces: record.replaces.toString(),
+  }
+}
+
+export async function submitPhysicianCorrection({
+  patientAddress,
+  recordId,
+  reason,
+  correctedText,
+}) {
+  const normalizedPatient = normalizePatientAddress(patientAddress)
+  const cleanReason = reason.trim()
+  const cleanText = correctedText.trim()
+  if (!cleanReason || !cleanText) {
+    throw new Error('Informe o motivo e o conteúdo corrigido.')
+  }
+
+  const context = await getDoctorContext({ requestAccounts: true })
+  const original = await getCorrectionRecord(context, normalizedPatient, recordId)
+  const patientIdentity = await context.healthRegistry.getIdentity(normalizedPatient)
+  if (
+    patientIdentity.registeredAt === 0n ||
+    BigInt(patientIdentity.role) !== 1n ||
+    BigInt(patientIdentity.status) !== 2n
+  ) {
+    throw new Error('O paciente não está validado na blockchain.')
+  }
+
+  const patientPublicKey = getBytes(patientIdentity.encPublicKey)
+  if (patientPublicKey.length !== 32 || patientPublicKey.every((byte) => byte === 0)) {
+    patientPublicKey.fill(0)
+    throw new Error('O paciente não possui uma chave de criptografia válida.')
+  }
+
+  const categoryName = categorySlugs[Number(original.category)]
+  let dek
+  let clinicalBytes
+  try {
+    dek = generateDek()
+    clinicalBytes = new TextEncoder().encode(cleanText)
+    const { blob, contentHash } = await encryptBlob({
+      dek,
+      data: clinicalBytes,
+      header: {
+        documentType: categoryName,
+        title: `Correção do registro #${recordId}`,
+        reason: cleanReason,
+        replaces: String(recordId),
+        createdAt: new Date().toISOString(),
+        mimeType: 'text/plain',
+      },
+      patientAddress: normalizedPatient,
+      category: categoryName,
+    })
+    clinicalBytes.fill(0)
+
+    const wrappedKey = await wrapKey({
+      dek,
+      recipientPublicKey: patientPublicKey,
+      recipientAddress: normalizedPatient,
+      contentHash,
+    })
+    const uploaded = await uploadDocument({
+      token: context.session.token,
+      patient: normalizedPatient.toLowerCase(),
+      category: categoryName,
+      contentHash,
+      blob,
+    })
+    const medicalRecords = context.medicalRecords.connect(context.signer)
+    const transaction = await medicalRecords.correctRecord(
+      BigInt(recordId),
+      contentHash,
+      uploaded.storageRef,
+    )
+    const receipt = await transaction.wait()
+    if (!receipt || receipt.status !== 1) {
+      throw new Error('A transação de correção não foi confirmada na blockchain.')
+    }
+
+    let correctionId
+    for (const log of receipt.logs) {
+      try {
+        const parsed = medicalRecords.interface.parseLog(log)
+        if (
+          parsed?.name === 'RecordAdded' &&
+          BigInt(parsed.args.replaces) === BigInt(recordId)
+        ) {
+          correctionId = parsed.args.id
+          break
+        }
+      } catch {
+        continue
+      }
+    }
+    if (correctionId === undefined) {
+      throw new Error('A correção foi gravada, mas seu identificador não foi encontrado.')
+    }
+
+    try {
+      await confirmDocument({
+        token: context.session.token,
+        documentId: uploaded.id,
+        recordId: correctionId,
+        wrappedKey,
+      })
+    } catch (error) {
+      throw new Error(
+        `A correção #${correctionId.toString()} foi gravada na blockchain, mas o documento não foi confirmado pela API: ${error.message}`,
+      )
+    }
+    return correctionId.toString()
+  } finally {
+    dek?.fill(0)
+    patientPublicKey.fill(0)
+    clinicalBytes?.fill(0)
+  }
+}
+
+export async function hasPhysicianReadAccess({ patientAddress, recordId }) {
+  const normalizedPatient = normalizePatientAddress(patientAddress)
+  const context = await getDoctorContext()
+  const record = await context.medicalRecords.getRecord(BigInt(recordId))
+  if (
+    BigInt(record.id) !== BigInt(recordId) ||
+    getAddress(record.patient) !== normalizedPatient
+  ) {
+    return false
+  }
+  const grants = await loadActiveGrants(context, normalizedPatient)
+  for (const grant of grants) {
+    if ((grant.permissions & READ) === 0) continue
+    if (
+      await context.accessGrants.checkAccess(
+        grant.id,
+        context.doctorAddress,
+        BigInt(recordId),
+        record.category,
+        READ,
+      )
+    ) {
+      return true
+    }
+  }
+  return false
 }

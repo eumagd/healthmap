@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import PatientLayout from '../components/PatientLayout.jsx'
-import patientAuditEvents from '../data/patientAuditEvents.js'
+import { loadPatientAuditEvents } from '../services/patientData.js'
 import matchesSearch from '../utils/matchesSearch.js'
 import './PatientAuditPage.css'
 
@@ -30,6 +30,8 @@ function PatientAuditPage() {
     action: 'all',
     period: '30',
   })
+  const [patientAuditEvents, setPatientAuditEvents] = useState([])
+  const [isLoading, setIsLoading] = useState(true)
   const today = new Date()
   const professionals = [
     ...new Set(patientAuditEvents.map(({ professional }) => professional)),
@@ -37,6 +39,22 @@ function PatientAuditPage() {
   const actions = [
     ...new Set(patientAuditEvents.map(({ action }) => action)),
   ]
+  useEffect(() => {
+    let isCurrent = true
+    loadPatientAuditEvents()
+      .then((events) => {
+        if (isCurrent) setPatientAuditEvents(events)
+      })
+      .catch((error) => {
+        if (isCurrent) setNotice(error.message || 'Não foi possível carregar a auditoria.')
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoading(false)
+      })
+    return () => {
+      isCurrent = false
+    }
+  }, [])
   const visibleEvents = patientAuditEvents.filter((event) => {
     const matchesFilters =
       (filters.professional === 'all' ||
@@ -172,10 +190,17 @@ function PatientAuditPage() {
                   </td>
                 </tr>
               ))}
-              {visibleEvents.length === 0 && (
+              {!isLoading && visibleEvents.length === 0 && (
                 <tr>
                   <td className="patient-empty-cell" colSpan="6">
                     Nenhum evento corresponde aos filtros selecionados.
+                  </td>
+                </tr>
+              )}
+              {isLoading && (
+                <tr>
+                  <td className="patient-empty-cell" colSpan="6">
+                    Carregando eventos da blockchain e da API…
                   </td>
                 </tr>
               )}

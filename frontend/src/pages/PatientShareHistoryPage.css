@@ -103,6 +103,43 @@
   outline-offset: 2px;
 }
 
+.share-doctor-results {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.share-doctor-results button {
+  display: grid;
+  width: 100%;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  cursor: pointer;
+  text-align: left;
+}
+
+.share-doctor-results button:hover {
+  border-color: var(--color-primary);
+}
+
+.share-doctor-results span,
+.share-doctor-results code {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.share-doctor-selected {
+  margin: 10px 0 0;
+  color: var(--color-success);
+  font-size: 13px;
+}
+
 .share-field-hint {
   margin: 8px 0 0;
   color: var(--color-text-muted);

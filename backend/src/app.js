@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Contract, JsonRpcProvider, getAddress, verifyMessage } from 'ethers'
+import jwt from 'jsonwebtoken'
 import { openDatabase } from './db/database.js'
 import { LocalStorageProvider } from './storage/local-storage-provider.js'
 import { isValidCnpj, isValidCpf, isValidEmail, normalizeDigits } from './validation.js'
@@ -71,6 +72,7 @@ export function createApp({
   registry: registryOverride,
   medicalRecords: medicalRecordsOverride,
   accessGrants: accessGrantsOverride,
+  auditLog: auditLogOverride,
   storage = new LocalStorageProvider(),
   maxBlobBytes = Number(process.env.MAX_BLOB_BYTES || DEFAULT_MAX_BLOB_BYTES),
   now = () => Date.now(),
@@ -83,6 +85,12 @@ export function createApp({
 
   const app = express()
   const sessions = new Map()
+  const configuredJwtSecret = process.env.HEALTHMAP_JWT_SECRET
+  if (configuredJwtSecret && Buffer.byteLength(configuredJwtSecret) < 32) {
+    throw new Error('HEALTHMAP_JWT_SECRET deve conter pelo menos 32 bytes.')
+  }
+  const jwtSecret =
+    configuredJwtSecret || crypto.randomBytes(32).toString('base64url')
   const frontendOrigin = process.env.FRONTEND_ORIGIN || 'http://localhost:5173'
   app.use(express.json({ limit: '100kb' }))
   app.use((req, res, next) => {
@@ -107,8 +115,9 @@ export function createApp({
   let registry = registryOverride || null
   let medicalRecords = medicalRecordsOverride || null
   let accessGrants = accessGrantsOverride || null
+  let auditLog = auditLogOverride || null
 
-  if (!registry || !medicalRecords || !accessGrants) try {
+  if (!registry || !medicalRecords || !accessGrants || !auditLog) try {
     const addressesPath = path.join(currentDir, 'chain', 'addresses.json')
     const addresses = JSON.parse(fs.readFileSync(addressesPath, 'utf8'))
     if (!registry) {
@@ -129,10 +138,17 @@ export function createApp({
       )
       accessGrants = new Contract(addresses.AccessGrants, artifact.abi, provider)
     }
+    if (!auditLog) {
+      const artifact = JSON.parse(
+        fs.readFileSync(path.join(currentDir, 'chain', 'AuditLog.json'), 'utf8'),
+      )
+      auditLog = new Contract(addresses.AuditLog, artifact.abi, provider)
+    }
   } catch {
     if (!registryOverride) registry = null
     if (!medicalRecordsOverride) medicalRecords = null
     if (!accessGrantsOverride) accessGrants = null
+    if (!auditLogOverride) auditLog = null
   }
 
   app.get('/api/health', (_req, res) => {
@@ -150,11 +166,51 @@ export function createApp({
   function getBearerAddress(req) {
     const authorization = req.headers.authorization || ''
     if (!authorization.startsWith('Bearer ')) return null
-    const session = sessions.get(authorization.slice(7))
-    if (!session || session.expiresAt <= now()) {
-      if (session) sessions.delete(authorization.slice(7))
+    let claims
+    try {
+      claims = jwt.verify(authorization.slice(7), jwtSecret, {
+        algorithms: ['HS256'],
+        clockTimestamp: Math.floor(now() / 1000),
+      })
+    } catch {
       return null
     }
+    if (
+      !claims ||
+      typeof claims !== 'object' ||
+      typeof claims.jti !== 'string' ||
+      typeof claims.sub !== 'string'
+    ) {
+      return null
+    }
+    const session = sessions.get(claims.jti)
+    if (
+      !session ||
+      session.expiresAt <= now() ||
+      session.address !== claims.sub ||
+      session.role !== claims.role
+    ) {
+      if (session) sessions.delete(claims.jti)
+      return null
+    }
+    return session
+  }
+
+  function createSession(address, role) {
+    const tokenId = crypto.randomBytes(16).toString('hex')
+    const issuedAt = Math.floor(now() / 1000)
+    const expiresAt = now() + sessionTtlMs
+    const token = jwt.sign(
+      { address, role, sub: address, iat: issuedAt },
+      jwtSecret,
+      {
+        algorithm: 'HS256',
+        jwtid: tokenId,
+        expiresIn: Math.ceil(sessionTtlMs / 1000),
+      },
+    )
+    const session = { token, tokenId, address, role, expiresAt }
+    sessions.set(tokenId, session)
     return session
   }
 
@@ -176,6 +232,62 @@ export function createApp({
       }
       next()
     }
+  }
+
+  function logAccess({ patient, actor, recordId, grantId = null, allowed, reason = null }) {
+    return db.prepare(`
+      INSERT INTO access_logs (
+        patient, actor, record_id, grant_id, allowed, reason
+      ) VALUES (?, ?, ?, ?, ?, ?)
+    `).run(
+      patient.toLowerCase(),
+      actor.toLowerCase(),
+      recordId === null || recordId === undefined ? null : String(recordId),
+      grantId === null || grantId === undefined ? null : String(grantId),
+      allowed ? 1 : 0,
+      reason,
+    )
+  }
+
+  function logDeniedAccess(details) {
+    try {
+      logAccess({ ...details, allowed: false })
+    } catch {
+      // Negation remains effective even if the audit database is unavailable.
+    }
+  }
+
+  function logAllowedAccess(details, res) {
+    try {
+      logAccess({ ...details, allowed: true, reason: null })
+      return true
+    } catch {
+      res.status(500).json({ error: 'Não foi possível registrar o acesso ao documento.' })
+      return false
+    }
+  }
+
+  async function requireAdminOwner(req, res) {
+    if (req.auth.role !== 'admin') {
+      res.status(403).json({ error: 'Perfil sem permissão para esta operação.' })
+      return false
+    }
+    if (!registry) {
+      res.status(503).json({ error: 'A blockchain local não está configurada.' })
+      return false
+    }
+    try {
+      const owner = await registry.owner()
+      if (owner.toLowerCase() !== req.auth.address) {
+        sessions.delete(req.auth.tokenId)
+        res.status(403).json({ error: 'A conta administradora foi alterada.' })
+        return false
+      }
+    } catch {
+      res.status(502).json({ error: 'Não foi possível validar a conta administradora.' })
+      return false
+    }
+    return true
   }
 
   app.post('/api/auth/nonce', (req, res) => {
@@ -253,21 +365,15 @@ export function createApp({
         db.prepare('UPDATE nonces SET used_at = ? WHERE nonce = ?')
           .run(Math.floor(now() / 1000), nonce)
 
-        const token = crypto.randomBytes(32).toString('hex')
-        sessions.set(token, {
-          token,
-          address,
-          role: 'admin',
-          expiresAt: now() + sessionTtlMs,
-        })
+        const session = createSession(address, 'admin')
 
         res.json({
-          token,
+          token: session.token,
           address,
           role: 'admin',
           identityStatus: 'validated',
           name: 'Administrador',
-          expiresAt: sessions.get(token).expiresAt,
+          expiresAt: session.expiresAt,
         })
         return
       }
@@ -300,16 +406,10 @@ export function createApp({
       db.prepare('UPDATE nonces SET used_at = ? WHERE nonce = ?')
         .run(Math.floor(now() / 1000), nonce)
 
-      const token = crypto.randomBytes(32).toString('hex')
-      sessions.set(token, {
-        token,
-        address,
-        role: requestedRole,
-        expiresAt: now() + sessionTtlMs,
-      })
+      const session = createSession(address, requestedRole)
 
       res.json({
-        token,
+        token: session.token,
         address,
         role: requestedRole,
         identityStatus,
@@ -317,7 +417,7 @@ export function createApp({
         crm: user.crm,
         specialty: user.specialty,
         cnpj: user.cnpj,
-        expiresAt: sessions.get(token).expiresAt,
+        expiresAt: session.expiresAt,
       })
     } catch {
       res.status(401).json({ error: 'Assinatura inválida.' })
@@ -334,7 +434,7 @@ export function createApp({
       if (req.auth.role === 'admin') {
         const owner = await registry.owner()
         if (owner.toLowerCase() !== req.auth.address) {
-          sessions.delete(req.auth.token)
+          sessions.delete(req.auth.tokenId)
           res.status(403).json({ error: 'A conta administradora foi alterada.' })
           return
         }
@@ -367,7 +467,7 @@ export function createApp({
       `).get(req.auth.address, req.auth.role)
 
       if (!user) {
-        sessions.delete(req.auth.token)
+        sessions.delete(req.auth.tokenId)
         res.status(404).json({ error: 'Usuário não encontrado.' })
         return
       }
@@ -382,8 +482,7 @@ export function createApp({
   })
 
   app.post('/api/auth/logout', requireSession, (req, res) => {
-    const authorization = req.headers.authorization || ''
-    sessions.delete(authorization.slice(7))
+    sessions.delete(req.auth.tokenId)
     res.status(204).send()
   })
 
@@ -694,24 +793,12 @@ export function createApp({
     })
   })
 
-  async function loadConfirmedDocument(recordId, res) {
+  async function loadConfirmedDocument(recordId, res, req = null) {
     if (!isUint256Id(recordId)) {
       res.status(400).json({ error: 'Identificador do registro on-chain inválido.' })
       return null
     }
 
-    const document = db.prepare(`
-      SELECT id, record_id, patient, category, storage_ref, content_hash, status
-      FROM documents
-      WHERE record_id = ? AND status = 'confirmed'
-    `).get(BigInt(recordId).toString())
-    if (!document) {
-      res.status(404).json({
-        code: 'DOCUMENT_NOT_FOUND',
-        error: 'Documento confirmado não encontrado.',
-      })
-      return null
-    }
     if (!medicalRecords) {
       res.status(503).json({ error: 'O contrato de registros médicos não está configurado.' })
       return null
@@ -724,14 +811,53 @@ export function createApp({
       res.status(502).json({ error: 'Não foi possível consultar o registro na blockchain.' })
       return null
     }
+    if (!record || BigInt(record.id) !== BigInt(recordId)) {
+      res.status(404).json({
+        code: 'DOCUMENT_NOT_FOUND',
+        error: 'Documento confirmado não encontrado.',
+      })
+      return null
+    }
+
+    const patient = normalizeAddress(record.patient)
+    const document = db.prepare(`
+      SELECT id, record_id, patient, category, storage_ref, content_hash, status
+      FROM documents
+      WHERE record_id = ? AND status = 'confirmed'
+    `).get(BigInt(recordId).toString())
+    if (!document) {
+      if (req && patient && req.auth.address !== patient) {
+        logDeniedAccess({
+          patient,
+          actor: req.auth.address,
+          recordId,
+          grantId: null,
+          reason: 'hash_mismatch',
+        })
+      }
+      res.status(404).json({
+        code: 'DOCUMENT_NOT_FOUND',
+        error: 'Documento confirmado não encontrado.',
+      })
+      return null
+    }
+
     if (
-      !record ||
-      BigInt(record.id) !== BigInt(recordId) ||
-      normalizeAddress(record.patient) !== document.patient ||
+      !patient ||
+      patient !== document.patient ||
       BigInt(record.category) !== categoryMap[document.category] ||
       String(record.contentHash).toLowerCase() !== document.content_hash ||
       String(record.storageRef) !== document.storage_ref
     ) {
+      if (req && patient && req.auth.address !== patient) {
+        logDeniedAccess({
+          patient,
+          actor: req.auth.address,
+          recordId,
+          grantId: null,
+          reason: 'hash_mismatch',
+        })
+      }
       res.status(409).json({ error: 'O documento não corresponde ao registro da blockchain.' })
       return null
     }
@@ -756,10 +882,64 @@ export function createApp({
     return true
   }
 
-  async function getActiveReadGrant(document, record, doctorAddress, res) {
+  app.get(
+    '/api/documents',
+    requireSession,
+    requireRoles('lab'),
+    async (req, res) => {
+      const rawLimit = req.query.limit
+      if (
+        rawLimit !== undefined &&
+        (typeof rawLimit !== 'string' || !/^[1-9]\d*$/.test(rawLimit))
+      ) {
+        res.status(400).json({ error: 'Parâmetro de paginação inválido.' })
+        return
+      }
+      const limit = rawLimit === undefined ? 100 : Number(rawLimit)
+      if (!Number.isSafeInteger(limit) || limit > 200) {
+        res.status(400).json({ error: 'Parâmetro de paginação inválido.' })
+        return
+      }
+
+      const documents = db.prepare(`
+        SELECT id, record_id, patient, category, content_hash, size, confirmed_at
+        FROM documents
+        WHERE uploader = ? AND status = 'confirmed'
+        ORDER BY confirmed_at DESC, id DESC
+        LIMIT ?
+      `).all(req.auth.address, limit)
+      const pendingCount = db.prepare(`
+        SELECT COUNT(*) AS count
+        FROM documents
+        WHERE uploader = ? AND status = 'pending'
+      `).get(req.auth.address).count
+
+      const confirmedDocuments = []
+      for (const document of documents) {
+        const loaded = await loadConfirmedDocument(document.record_id, res)
+        if (!loaded) return
+        confirmedDocuments.push({
+          id: document.id,
+          recordId: document.record_id,
+          patient: document.patient,
+          category: document.category,
+          contentHash: document.content_hash,
+          size: document.size,
+          confirmedAt: document.confirmed_at,
+          createdAt: Number(loaded.record.createdAt),
+          status: 'confirmed',
+        })
+      }
+      res.json({ documents: confirmedDocuments, pendingCount })
+    },
+  )
+
+  async function getActiveReadGrant(document, record, doctorAddress, grantSelector = null) {
     if (!accessGrants) {
-      res.status(503).json({ error: 'O contrato de permissões não está configurado.' })
-      return null
+      return {
+        error: 'O contrato de permissões não está configurado.',
+        status: 503,
+      }
     }
 
     let events
@@ -772,14 +952,56 @@ export function createApp({
       const latestBlock = await provider.getBlockNumber()
       events = await accessGrants.queryFilter(filter, 0, latestBlock)
     } catch {
-      res.status(502).json({ error: 'Não foi possível consultar as autorizações na blockchain.' })
-      return null
+      return {
+        error: 'Não foi possível consultar as autorizações na blockchain.',
+        status: 502,
+      }
     }
 
     try {
+      let denial = { reason: 'no_grant', grantId: null, rank: 0 }
+      const considerDenial = (reason, grantId, rank) => {
+        if (rank > denial.rank) denial = { reason, grantId, rank }
+      }
       for (const event of events) {
         const grantId = event.args.grantId
-        if (!(await accessGrants.isGrantActive(grantId))) continue
+        if (grantSelector !== null && String(grantId) !== grantSelector) continue
+        const grant = await accessGrants.getGrant(grantId)
+        if (!grant) continue
+        if (
+          normalizeAddress(grant.patient) !== document.patient ||
+          normalizeAddress(grant.grantee) !== doctorAddress
+        ) continue
+        if (grant.revoked) {
+          considerDenial('revoked', grantId, 2)
+          continue
+        }
+        if (!(await accessGrants.isGrantActive(grantId))) {
+          considerDenial('expired', grantId, 3)
+          continue
+        }
+
+        const categoryBit = 1 << Number(record.category)
+        if ((Number(grant.categoriesMask) & categoryBit) === 0) {
+          considerDenial('category', grantId, 4)
+          continue
+        }
+        if ((Number(grant.permissions) & 1) !== 1) {
+          considerDenial('permission', grantId, 4)
+          continue
+        }
+
+        const recordIds = typeof accessGrants.getGrantRecordIds === 'function'
+          ? await accessGrants.getGrantRecordIds(grantId)
+          : grant.recordIds || []
+        if (
+          recordIds.length > 0 &&
+          !recordIds.some((id) => BigInt(id) === BigInt(record.id))
+        ) {
+          considerDenial('scope', grantId, 5)
+          continue
+        }
+
         const allowed = await accessGrants.checkAccess(
           grantId,
           doctorAddress,
@@ -787,15 +1009,15 @@ export function createApp({
           record.category,
           1,
         )
-        if (allowed) return grantId.toString()
+        if (allowed) return { grantId: grantId.toString() }
       }
+      return { denial: denial.reason, grantId: denial.grantId?.toString() || null }
     } catch {
-      res.status(502).json({ error: 'Não foi possível validar a permissão de leitura.' })
-      return null
+      return {
+        error: 'Não foi possível validar a permissão de leitura.',
+        status: 502,
+      }
     }
-
-    res.status(403).json({ error: 'Não há permissão de leitura ativa para este registro.' })
-    return null
   }
 
   async function authorizeDocumentRead(req, document, record, res) {
@@ -808,25 +1030,64 @@ export function createApp({
       return isOwner ? { recipient: req.auth.address, grantId: null } : null
     }
     if (req.auth.role !== 'doctor') {
+      if (req.auth.address !== document.patient) {
+        logDeniedAccess({
+          patient: document.patient,
+          actor: req.auth.address,
+          recordId: document.record_id,
+          grantId: null,
+          reason: 'no_grant',
+        })
+      }
       res.status(403).json({ error: 'Perfil sem permissão para acessar documentos.' })
       return null
     }
 
-    const grantId = await getActiveReadGrant(
+    if (req.query.grantId !== undefined && !isUint256Id(req.query.grantId)) {
+      if (req.auth.address !== document.patient) {
+        logDeniedAccess({
+          patient: document.patient,
+          actor: req.auth.address,
+          recordId: document.record_id,
+          grantId: null,
+          reason: 'no_grant',
+        })
+      }
+      res.status(400).json({ error: 'Identificador da autorização inválido.' })
+      return null
+    }
+    const authorization = await getActiveReadGrant(
       document,
       record,
       req.auth.address,
-      res,
+      req.query.grantId ?? null,
     )
-    return grantId ? { recipient: req.auth.address, grantId } : null
+    if (authorization.error) {
+      res.status(authorization.status).json({ error: authorization.error })
+      return null
+    }
+    if (authorization.denial) {
+      logDeniedAccess({
+        patient: document.patient,
+        actor: req.auth.address,
+        recordId: document.record_id,
+        grantId: authorization.grantId,
+        reason: authorization.denial,
+      })
+      res.status(403).json({ error: 'Não há permissão de leitura ativa para este registro.' })
+      return null
+    }
+    return {
+      recipient: req.auth.address,
+      grantId: authorization.grantId,
+    }
   }
 
   app.get(
     '/api/documents/:recordId/key',
     requireSession,
-    requireRoles('patient', 'doctor'),
     async (req, res) => {
-      const loaded = await loadConfirmedDocument(req.params.recordId, res)
+      const loaded = await loadConfirmedDocument(req.params.recordId, res, req)
       if (!loaded) return
       const access = await authorizeDocumentRead(
         req,
@@ -842,12 +1103,31 @@ export function createApp({
         WHERE document_id = ? AND recipient = ?
       `).get(loaded.document.id, access.recipient)
       if (!key) {
+        if (req.auth.address !== loaded.document.patient) {
+          logDeniedAccess({
+            patient: loaded.document.patient,
+            actor: req.auth.address,
+            recordId: loaded.document.record_id,
+            grantId: access.grantId,
+            reason: 'not_shared',
+          })
+        }
         res.status(404).json({
           code: 'DOCUMENT_KEY_NOT_SHARED',
           error: 'A chave deste documento ainda não foi compartilhada com esta carteira.',
         })
         return
       }
+
+      if (
+        req.auth.address !== loaded.document.patient &&
+        !logAllowedAccess({
+          patient: loaded.document.patient,
+          actor: req.auth.address,
+          recordId: loaded.document.record_id,
+          grantId: access.grantId,
+        }, res)
+      ) return
 
       res.setHeader('Cache-Control', 'no-store')
       res.json({
@@ -867,9 +1147,8 @@ export function createApp({
   app.get(
     '/api/documents/:recordId/blob',
     requireSession,
-    requireRoles('patient', 'doctor'),
     async (req, res) => {
-      const loaded = await loadConfirmedDocument(req.params.recordId, res)
+      const loaded = await loadConfirmedDocument(req.params.recordId, res, req)
       if (!loaded) return
       const access = await authorizeDocumentRead(
         req,
@@ -885,6 +1164,15 @@ export function createApp({
         WHERE document_id = ? AND recipient = ?
       `).get(loaded.document.id, access.recipient)
       if (!hasWrappedKey) {
+        if (req.auth.address !== loaded.document.patient) {
+          logDeniedAccess({
+            patient: loaded.document.patient,
+            actor: req.auth.address,
+            recordId: loaded.document.record_id,
+            grantId: access.grantId,
+            reason: 'not_shared',
+          })
+        }
         res.status(404).json({
           code: 'DOCUMENT_KEY_NOT_SHARED',
           error: 'A chave deste documento ainda não foi compartilhada com esta carteira.',
@@ -896,13 +1184,57 @@ export function createApp({
       try {
         blob = await storage.get(loaded.document.storage_ref)
       } catch {
+        if (req.auth.address !== loaded.document.patient) {
+          logDeniedAccess({
+            patient: loaded.document.patient,
+            actor: req.auth.address,
+            recordId: loaded.document.record_id,
+            grantId: access.grantId,
+            reason: 'storage_error',
+          })
+        }
         res.status(500).json({ error: 'Não foi possível recuperar o documento cifrado.' })
         return
       }
       if (!Buffer.isBuffer(blob)) {
+        if (req.auth.address !== loaded.document.patient) {
+          logDeniedAccess({
+            patient: loaded.document.patient,
+            actor: req.auth.address,
+            recordId: loaded.document.record_id,
+            grantId: access.grantId,
+            reason: 'storage_missing',
+          })
+        }
         res.status(404).json({ error: 'O arquivo cifrado não foi encontrado.' })
         return
       }
+      if (
+        `0x${crypto.createHash('sha256').update(blob).digest('hex')}` !==
+        loaded.document.content_hash.toLowerCase()
+      ) {
+        if (req.auth.address !== loaded.document.patient) {
+          logDeniedAccess({
+            patient: loaded.document.patient,
+            actor: req.auth.address,
+            recordId: loaded.document.record_id,
+            grantId: access.grantId,
+            reason: 'hash_mismatch',
+          })
+        }
+        res.status(409).json({ error: 'O hash do documento não corresponde ao conteúdo armazenado.' })
+        return
+      }
+
+      if (
+        req.auth.address !== loaded.document.patient &&
+        !logAllowedAccess({
+          patient: loaded.document.patient,
+          actor: req.auth.address,
+          recordId: loaded.document.record_id,
+          grantId: access.grantId,
+        }, res)
+      ) return
 
       res.setHeader('Cache-Control', 'no-store')
       res.setHeader('Content-Type', 'application/octet-stream')
@@ -1079,48 +1411,56 @@ export function createApp({
     }
   }
 
-  app.post('/api/users/validate', async (req, res) => {
-    const payload = parseUserPayload(req, res)
-    if (!payload) return
+  app.post(
+    '/api/users/validate',
+    requireSession,
+    requireRoles('admin'),
+    async (req, res) => {
+      if (!(await requireAdminOwner(req, res))) return
+      const payload = parseUserPayload(req, res)
+      if (!payload) return
 
-    const existingUser = db.prepare(`
+      const existingUser = db.prepare(`
       SELECT address, role
       FROM users
       WHERE address = ? OR cpf = ? OR cnpj = ?
     `).get(payload.address, payload.cpf, payload.cnpj)
 
-    if (existingUser) {
-      res.status(409).json({
-        error: existingUser.address === payload.address
-          ? 'Esta carteira já possui um cadastro.'
-          : 'CPF ou CNPJ já cadastrado.',
-      })
-      return
-    }
-
-    try {
-      const identity = await registry.getIdentity(payload.address)
-      if (identity.registeredAt !== 0n) {
-        if (identity.status === 3n) {
-          res.status(403).json({ error: 'A identidade desta carteira está suspensa.' })
-          return
-        }
-        if (identity.role !== BigInt(roleMap[payload.role])) {
-          res.status(409).json({ error: 'O perfil da carteira não corresponde ao cadastro.' })
-          return
-        }
+      if (existingUser) {
+        res.status(409).json({
+          error: existingUser.address === payload.address
+            ? 'Esta carteira já possui um cadastro.'
+            : 'CPF ou CNPJ já cadastrado.',
+        })
+        return
       }
 
-      res.json({
-        valid: true,
-        identityExists: identity.registeredAt !== 0n,
-        address: payload.address,
-        role: payload.role,
-      })
-    } catch {
-      res.status(502).json({ error: 'Não foi possível consultar a identidade na blockchain.' })
-    }
-  })
+      try {
+        const identity = await registry.getIdentity(payload.address)
+        if (identity.registeredAt !== 0n) {
+          if (identity.status === 3n) {
+            res.status(403).json({ error: 'A identidade desta carteira está suspensa.' })
+            return
+          }
+          if (identity.role !== BigInt(roleMap[payload.role])) {
+            res.status(409).json({ error: 'O perfil da carteira não corresponde ao cadastro.' })
+            return
+          }
+        }
+
+        res.json({
+          valid: true,
+          identityExists: identity.registeredAt !== 0n,
+          identityStatus:
+            ['none', 'pending', 'validated', 'suspended'][Number(identity.status)] || 'none',
+          address: payload.address,
+          role: payload.role,
+        })
+      } catch {
+        res.status(502).json({ error: 'Não foi possível consultar a identidade na blockchain.' })
+      }
+    },
+  )
 
   app.post('/api/users', async (req, res) => {
     const payload = parseUserPayload(req, res)
@@ -1188,53 +1528,87 @@ export function createApp({
     })
   })
 
-  app.get('/api/users/pending', requireSession, requireRoles('admin'), async (req, res) => {
-    if (!registry) {
-      res.status(503).json({ error: 'A blockchain local não está configurada.' })
+  app.get('/api/users/search', requireSession, async (req, res) => {
+    const query = req.query.q
+    if (query !== undefined && typeof query !== 'string') {
+      res.status(400).json({ error: 'Parâmetro de busca inválido.' })
+      return
+    }
+    const search = (query || '').trim()
+    if (search.length > 100) {
+      res.status(400).json({ error: 'A busca deve ter no máximo 100 caracteres.' })
+      return
+    }
+    if (search.length < 2) {
+      res.json({ users: [] })
       return
     }
 
-    try {
-      const owner = await registry.owner()
-      if (owner.toLowerCase() !== req.auth.address) {
-        sessions.delete(req.auth.token)
-        res.status(403).json({ error: 'A conta administradora foi alterada.' })
+    const escapedSearch = search.replace(/[\\%_]/g, '\\$&')
+    const matches = db.prepare(`
+      SELECT address, name, specialty
+      FROM users
+      WHERE role = 'doctor'
+        AND (
+          address LIKE ? ESCAPE '\\'
+          OR name LIKE ? ESCAPE '\\'
+          OR specialty LIKE ? ESCAPE '\\'
+        )
+      ORDER BY name COLLATE NOCASE
+      LIMIT 50
+    `).all(
+      `%${escapedSearch}%`,
+      `%${escapedSearch}%`,
+      `%${escapedSearch}%`,
+    )
+
+    const validatedDoctors = []
+    for (const doctor of matches) {
+      const identityResult = await getIdentity(doctor.address)
+      if (identityResult.error) {
+        res.status(identityResult.status).json({ error: identityResult.error })
         return
       }
-    } catch {
-      res.status(502).json({ error: 'Não foi possível validar a conta administradora.' })
-      return
+      if (isValidatedIdentity(identityResult.identity, 'doctor')) {
+        validatedDoctors.push(doctor)
+      }
     }
 
-    const users = db.prepare(`
+    res.json({ users: validatedDoctors })
+  })
+
+  app.get(
+    '/api/users/pending',
+    requireSession,
+    requireRoles('admin'),
+    async (req, res) => {
+      if (!(await requireAdminOwner(req, res))) return
+
+      const users = db.prepare(`
       SELECT address, role, name, email, cpf, cnpj, crm, specialty, created_at
       FROM users
       WHERE role IN ('doctor', 'lab')
       ORDER BY created_at DESC
     `).all()
 
-    const pending = []
-    for (const user of users) {
-      try {
-        const identity = await registry.getIdentity(user.address)
-        if (identity.registeredAt !== 0n && identity.status === 1n) {
-          pending.push(user)
+      const pending = []
+      for (const user of users) {
+        try {
+          const identity = await registry.getIdentity(user.address)
+          if (identity.registeredAt !== 0n && identity.status === 1n) {
+            pending.push(user)
+          }
+        } catch {
+          res.status(502).json({ error: 'Não foi possível consultar os cadastros pendentes.' })
+          return
         }
-      } catch {
-        res.status(502).json({ error: 'Não foi possível consultar os cadastros pendentes.' })
-        return
       }
-    }
 
-    res.json({ users: pending })
-  })
+      res.json({ users: pending })
+    },
+  )
 
-  app.get('/api/users/:address', requireSession, (req, res) => {
-    if (req.auth.role !== 'patient') {
-      res.status(403).json({ error: 'Este recurso exige perfil de paciente.' })
-      return
-    }
-
+  app.get('/api/users/:address', requireSession, async (req, res) => {
     let address
     try {
       address = getAddress(req.params.address).toLowerCase()
@@ -1242,11 +1616,6 @@ export function createApp({
       res.status(400).json({ error: 'Endereço de carteira inválido.' })
       return
     }
-    if (address !== req.auth.address) {
-      res.status(403).json({ error: 'É permitido consultar apenas os dados da própria carteira.' })
-      return
-    }
-
     const user = db.prepare(`
       SELECT address, role, name, email, cpf, cnpj, crm, specialty, created_at
       FROM users
@@ -1258,7 +1627,140 @@ export function createApp({
       return
     }
 
-    res.json(user)
+    const isOwner = address === req.auth.address
+    const isAdmin = req.auth.role === 'admin'
+    if (isAdmin && !(await requireAdminOwner(req, res))) return
+
+    const identityResult = await getIdentity(address)
+    if (identityResult.error) {
+      res.status(identityResult.status).json({ error: identityResult.error })
+      return
+    }
+    const status = ['none', 'pending', 'validated', 'suspended'][
+      Number(identityResult.identity.status)
+    ] || 'none'
+
+    if (!isOwner && !isAdmin) {
+      const publicProfile = {
+        role: user.role,
+        name: user.name,
+        status,
+      }
+      if (user.role === 'doctor') publicProfile.specialty = user.specialty
+      res.json(publicProfile)
+      return
+    }
+
+    res.json({ ...user, status })
+  })
+
+  app.get('/api/audit/:patient', requireSession, async (req, res) => {
+    const patient = normalizeAddress(req.params.patient)
+    if (!patient) {
+      res.status(400).json({ error: 'Endereço de paciente inválido.' })
+      return
+    }
+    if (patient !== req.auth.address.toLowerCase()) {
+      res.status(403).json({ error: 'É permitido consultar apenas a própria auditoria.' })
+      return
+    }
+
+    const rawLimit = req.query.limit
+    const rawBefore = req.query.before
+    if (
+      (rawLimit !== undefined &&
+        (typeof rawLimit !== 'string' || !/^[1-9]\d*$/.test(rawLimit))) ||
+      (rawBefore !== undefined &&
+        (typeof rawBefore !== 'string' || !/^(0|[1-9]\d*)$/.test(rawBefore)))
+    ) {
+      res.status(400).json({ error: 'Parâmetros de paginação inválidos.' })
+      return
+    }
+    const limit = rawLimit === undefined ? 50 : Number(rawLimit)
+    const before = rawBefore === undefined ? null : Number(rawBefore)
+    if (
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > 200 ||
+      (before !== null && !Number.isSafeInteger(before))
+    ) {
+      res.status(400).json({ error: 'Parâmetros de paginação inválidos.' })
+      return
+    }
+    if (!auditLog) {
+      res.status(503).json({ error: 'O contrato de auditoria não está configurado.' })
+      return
+    }
+
+    let chainRows
+    try {
+      const latestBlock = await provider.getBlockNumber()
+      const filter = auditLog.filters.AuditEntry(patient, null)
+      const events = await auditLog.queryFilter(filter, 0, latestBlock)
+      const actionNames = [
+        'RecordAdded',
+        'RecordCorrected',
+        'AccessGranted',
+        'AccessRevoked',
+        'RecordAccessed',
+      ]
+      chainRows = events.map((event) => {
+        const action = actionNames[Number(event.args.action)]
+        if (!action) throw new Error('Ação de auditoria desconhecida.')
+        const timestamp = Number(event.args.timestamp)
+        if (!Number.isSafeInteger(timestamp)) throw new Error('Timestamp de auditoria inválido.')
+        const eventIndex = event.index ?? event.log?.index ?? event.logIndex ?? 0
+        const eventHash = event.transactionHash ?? event.log?.transactionHash ?? event.blockHash ?? 'chain'
+        return {
+          id: `chain:${eventHash}:${eventIndex}`,
+          source: 'chain',
+          transactionHash: eventHash,
+          action,
+          actor: normalizeAddress(event.args.actor),
+          refId: String(event.args.refId),
+          grantId: null,
+          allowed: null,
+          reason: null,
+          timestamp,
+        }
+      }).filter((entry) => before === null || entry.timestamp < before)
+    } catch {
+      res.status(502).json({ error: 'Não foi possível consultar a auditoria na blockchain.' })
+      return
+    }
+
+    let apiRows
+    try {
+      const beforeClause = before === null ? '' : ' AND created_at < ?'
+      const params = before === null ? [patient, limit] : [patient, before, limit]
+      apiRows = db.prepare(`
+        SELECT id, actor, record_id, grant_id, allowed, reason, created_at
+        FROM access_logs
+        WHERE patient = ?${beforeClause}
+        ORDER BY created_at DESC, id DESC
+        LIMIT ?
+      `).all(...params).map((row) => ({
+        id: `api:${row.id}`,
+        source: 'api',
+        action: 'RecordAccessed',
+        actor: row.actor,
+        refId: row.record_id,
+        grantId: row.grant_id,
+        allowed: row.allowed,
+        reason: row.reason,
+        timestamp: row.created_at,
+      }))
+    } catch {
+      res.status(500).json({ error: 'Não foi possível consultar os acessos registrados.' })
+      return
+    }
+
+    const entries = [...chainRows, ...apiRows]
+      .sort((left, right) =>
+        right.timestamp - left.timestamp || String(right.id).localeCompare(String(left.id)),
+      )
+      .slice(0, limit)
+    res.json({ entries })
   })
 
   app.use((error, _req, res, next) => {

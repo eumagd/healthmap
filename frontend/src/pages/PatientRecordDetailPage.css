@@ -60,6 +60,11 @@
   background: var(--color-primary-hover);
 }
 
+.record-download:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
 .record-back:focus-visible,
 .record-download:focus-visible {
   outline: 3px solid var(--color-focus);
@@ -91,6 +96,21 @@
 
 .record-preview-lines {
   width: 100%;
+}
+
+.record-preview > p {
+  color: var(--color-text-muted);
+  text-align: center;
+}
+
+.record-document-text {
+  width: 100%;
+  max-height: 70vh;
+  overflow: auto;
+  color: var(--color-text);
+  font: inherit;
+  line-height: 1.6;
+  white-space: pre-wrap;
 }
 
 .record-preview-line {
@@ -161,6 +181,15 @@
 .record-correction-copy {
   color: var(--color-text-muted);
   font-size: 13px;
+}
+
+.record-correction-list {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.record-correction-list a {
+  color: var(--color-link);
 }
 
 .record-storage-notice {

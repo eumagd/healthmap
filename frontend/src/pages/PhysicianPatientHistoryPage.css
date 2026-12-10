@@ -93,8 +93,11 @@
   font-weight: 600;
 }
 
-.physician-view-record {
+.physician-view-record,
+.physician-edit-record {
+  display: inline-flex;
   min-height: 30px;
+  align-items: center;
   padding: 0 10px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -103,10 +106,18 @@
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
+  text-decoration: none;
 }
 
-.physician-view-record:hover {
+.physician-view-record:hover,
+.physician-edit-record:hover {
   background: var(--color-brand-tint-1);
+}
+
+.physician-record-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .physician-view-record:disabled {

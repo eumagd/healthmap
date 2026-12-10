@@ -1,24 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import PatientLayout from '../components/PatientLayout.jsx'
-import patientRecords from '../data/patientRecords.js'
+import { loadPatientRecords } from '../services/patientData.js'
 import matchesSearch from '../utils/matchesSearch.js'
 import './PatientHistoryPage.css'
-
-const recordTypes = [
-  'Exame',
-  'Diagnóstico',
-  'Prescrição',
-  'Correção',
-  'Observação',
-]
-
-const professionals = [
-  'Dra. Ana Souza',
-  'Dr. Pedro Lima',
-  'Laboratório A',
-  'Laboratório B',
-]
 
 function isWithinPeriod(dateValue, periodInMonths, today) {
   if (periodInMonths === 'all') {
@@ -42,7 +27,30 @@ function PatientHistoryPage() {
     keyword: '',
   })
   const [notice, setNotice] = useState('')
+  const [patientRecords, setPatientRecords] = useState([])
+  const [isLoading, setIsLoading] = useState(true)
   const today = new Date()
+  const recordTypes = [...new Set(patientRecords.map((record) => record.type))]
+  const professionals = [
+    ...new Set(patientRecords.map((record) => record.responsible)),
+  ]
+
+  useEffect(() => {
+    let isCurrent = true
+    loadPatientRecords()
+      .then((records) => {
+        if (isCurrent) setPatientRecords(records)
+      })
+      .catch((error) => {
+        if (isCurrent) setNotice(error.message || 'Não foi possível carregar o histórico.')
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoading(false)
+      })
+    return () => {
+      isCurrent = false
+    }
+  }, [])
 
   const visibleRecords = patientRecords.filter((record) => {
     const matchesText = [
@@ -191,7 +199,7 @@ function PatientHistoryPage() {
             </thead>
             <tbody>
               {visibleRecords.map((record) => (
-                <tr key={`${record.date}-${record.description}`}>
+                <tr key={record.id}>
                   <td>{record.date}</td>
                   <td>
                     <strong>{record.description}</strong>
@@ -201,8 +209,16 @@ function PatientHistoryPage() {
                     <span className="history-type-badge">{record.type}</span>
                   </td>
                   <td>
-                    <span className="history-integrity-badge">
-                      <span aria-hidden="true">✓</span> Verificado
+                    <span
+                      className={
+                        record.status === 'confirmed'
+                          ? 'history-integrity-badge'
+                          : 'history-integrity-badge is-pending'
+                      }
+                    >
+                      {record.status === 'confirmed'
+                        ? <><span aria-hidden="true">✓</span> Confirmado</>
+                        : 'Documento indisponível'}
                     </span>
                   </td>
                   <td>
@@ -215,10 +231,17 @@ function PatientHistoryPage() {
                   </td>
                 </tr>
               ))}
-              {visibleRecords.length === 0 && (
+              {!isLoading && visibleRecords.length === 0 && (
                 <tr>
                   <td className="patient-empty-cell" colSpan="6">
                     Nenhum registro corresponde aos filtros selecionados.
+                  </td>
+                </tr>
+              )}
+              {isLoading && (
+                <tr>
+                  <td className="patient-empty-cell" colSpan="6">
+                    Carregando registros da blockchain…
                   </td>
                 </tr>
               )}

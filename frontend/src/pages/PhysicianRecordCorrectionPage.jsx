@@ -1,107 +1,116 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import PhysicianLayout from '../components/PhysicianLayout.jsx'
-import patientRecords from '../data/patientRecords.js'
-import physicianPatients from '../data/physicianPatients.js'
+import {
+  loadPhysicianCorrection,
+  loadPhysicianWorkspace,
+  submitPhysicianCorrection,
+} from '../services/physicianRecords.js'
 import './PhysicianRecordCorrectionPage.css'
+
+const categoryLabels = {
+  1: 'Diagnóstico',
+  2: 'Prescrição',
+}
 
 function PhysicianRecordCorrectionPage() {
   const { patientId, recordId } = useParams()
   const [searchValue, setSearchValue] = useState('')
   const [notice, setNotice] = useState('')
-  const [reason, setReason] = useState('Dosagem informada incorretamente')
+  const [reason, setReason] = useState('')
   const [correctedText, setCorrectedText] = useState('')
   const [formError, setFormError] = useState('')
-  const patient = physicianPatients.find(({ id }) => id === patientId)
-  const record = patientRecords.find(({ id }) => id === recordId)
-  const canCorrectRecord =
-    patient &&
-    record &&
-    patient.authoredRecordIds.includes(record.id) &&
-    patient.canInsertTypes.includes(record.type)
+  const [patient, setPatient] = useState(null)
+  const [record, setRecord] = useState(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [pageError, setPageError] = useState('')
 
-  if (!patient) {
+  useEffect(() => {
+    let isCurrent = true
+    setIsLoading(true)
+    setPageError('')
+    setPatient(null)
+    setRecord(null)
+
+    Promise.all([
+      loadPhysicianWorkspace(patientId, { includeRecords: false }),
+      loadPhysicianCorrection({ patientAddress: patientId, recordId }),
+    ])
+      .then(([patients, correction]) => {
+        if (!isCurrent) return
+        setPatient(patients[0] || null)
+        setRecord(correction)
+      })
+      .catch((error) => {
+        if (isCurrent) setPageError(error.message || 'Não foi possível consultar o registro.')
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoading(false)
+      })
+
+    return () => {
+      isCurrent = false
+    }
+  }, [patientId, recordId])
+
+  async function handleSubmit(event) {
+    event.preventDefault()
+    setFormError('')
+    setNotice('Aguardando confirmação na carteira...')
+    setIsSubmitting(true)
+    try {
+      const correctionId = await submitPhysicianCorrection({
+        patientAddress: patientId,
+        recordId,
+        reason,
+        correctedText,
+      })
+      setNotice(
+        `Correção #${correctionId} confirmada na blockchain e na API. O registro original #${recordId} foi preservado.`,
+      )
+      setReason('')
+      setCorrectedText('')
+    } catch (error) {
+      setNotice('')
+      setFormError(error.message || 'Não foi possível registrar a correção.')
+    } finally {
+      setIsSubmitting(false)
+    }
+  }
+
+  const pageTitle = pageError
+    ? 'Registro não disponível para correção'
+    : 'Corrigir registro'
+
+  if (isLoading || pageError || !patient || !record) {
     return (
       <PhysicianLayout
         notice={notice}
         onNotice={setNotice}
         onSearchChange={setSearchValue}
-        pageTitle="Paciente não encontrado"
+        pageTitle={pageTitle}
         searchValue={searchValue}
       >
         <section className="physician-card physician-correction-message">
-          <h1>Paciente não encontrado</h1>
-          <p>Não há acesso demonstrativo a este paciente.</p>
+          <h1>
+            {isLoading
+              ? 'Verificando registro e autorização…'
+              : pageError
+                ? 'Não foi possível abrir a correção'
+                : 'Paciente sem acesso ativo'}
+          </h1>
+          <p>
+            {pageError ||
+              (isLoading
+                ? 'A autoria, o estado do registro e a permissão de escrita são validados na blockchain.'
+                : 'Não há uma autorização ativa para este paciente.')}
+          </p>
           <Link className="physician-correction-return" to="/medico">
             Voltar ao painel
           </Link>
         </section>
       </PhysicianLayout>
-    )
-  }
-
-  if (!record || !patient.authoredRecordIds.includes(record.id)) {
-    return (
-      <PhysicianLayout
-        notice={notice}
-        onNotice={setNotice}
-        onSearchChange={setSearchValue}
-        pageTitle="Registro não disponível"
-        searchValue={searchValue}
-      >
-        <section className="physician-card physician-correction-message">
-          <h1>Registro não disponível</h1>
-          <p>
-            Este registro não está disponível para correção neste acesso.
-          </p>
-          <Link
-            className="physician-correction-return"
-            to={`/medico/pacientes/${patient.id}`}
-          >
-            Voltar ao histórico
-          </Link>
-        </section>
-      </PhysicianLayout>
-    )
-  }
-
-  if (!canCorrectRecord) {
-    return (
-      <PhysicianLayout
-        notice={notice}
-        onNotice={setNotice}
-        onSearchChange={setSearchValue}
-        pageTitle="Sem permissão para corrigir"
-        searchValue={searchValue}
-      >
-        <section className="physician-card physician-correction-message">
-          <h1>Sem permissão para registrar a correção</h1>
-          <p>
-            O paciente não autorizou a inserção de um novo registro do tipo{' '}
-            {record.type.toLocaleLowerCase('pt-BR')}.
-          </p>
-          <Link
-            className="physician-correction-return"
-            to={`/medico/pacientes/${patient.id}`}
-          >
-            Voltar ao histórico
-          </Link>
-        </section>
-      </PhysicianLayout>
-    )
-  }
-
-  function handleSubmit(event) {
-    event.preventDefault()
-
-    if (!canCorrectRecord) {
-      setFormError('Não há permissão para registrar esta correção.')
-      return
-    }
-
-    setFormError('')
-    setNotice(
-      'Nada foi salvo. A correção só poderá ser registrada após a integração com o serviço de registros.',
     )
   }
 
@@ -117,8 +126,8 @@ function PhysicianRecordCorrectionPage() {
         <div>
           <h1>Corrigir registro</h1>
           <p>
-            A correção será um novo registro vinculado; o original permanece
-            inalterado.
+            A correção será registrada como um novo documento cifrado; o original
+            permanece imutável.
           </p>
         </div>
       </div>
@@ -132,12 +141,18 @@ function PhysicianRecordCorrectionPage() {
             Original (somente leitura)
           </h2>
           <p className="physician-original-record-meta">
-            {record.type} · {record.date} · {record.responsible}
+            {categoryLabels[record.category]} ·{' '}
+            {new Date(record.createdAt * 1000).toLocaleString('pt-BR')} · Registro
+            #{record.id}
           </p>
           <div className="physician-original-record-content">
-            <strong>{record.description}</strong>
+            <strong>Conteúdo cifrado</strong>
             <p>
-              Este conteúdo é demonstrativo e será preservado sem alterações.
+              Hash on-chain: <code>{record.contentHash}</code>
+            </p>
+            <p>
+              O texto clínico original permanece protegido e não é alterado por
+              esta operação.
             </p>
           </div>
           <span className="physician-original-record-badge">
@@ -181,8 +196,8 @@ function PhysicianRecordCorrectionPage() {
             </label>
 
             <p className="physician-correction-append-only">
-              A correção será acrescentada ao histórico como um novo registro;
-              ela não substitui nem exclui o original.
+              O motivo e o novo conteúdo são cifrados no navegador. A blockchain
+              cria um registro que aponta para o original sem apagá-lo.
             </p>
 
             {formError && (
@@ -194,15 +209,16 @@ function PhysicianRecordCorrectionPage() {
             <div className="physician-correction-actions">
               <Link
                 className="physician-correction-cancel"
-                to={`/medico/pacientes/${patient.id}`}
+                to={`/medico/pacientes/${patient.address}`}
               >
                 Cancelar
               </Link>
               <button
                 className="physician-correction-submit"
+                disabled={isSubmitting}
                 type="submit"
               >
-                Registrar correção
+                {isSubmitting ? 'Criptografando e confirmando…' : 'Registrar correção'}
               </button>
             </div>
           </form>

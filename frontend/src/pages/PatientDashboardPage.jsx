@@ -1,86 +1,61 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import PatientLayout from '../components/PatientLayout.jsx'
 import { getStoredSession } from '../services/auth.js'
-import patientAuthorizations from '../data/patientAuthorizations.js'
+import {
+  loadPatientAuditEvents,
+  loadPatientAuthorizations,
+  loadPatientRecords,
+} from '../services/patientData.js'
 import matchesSearch from '../utils/matchesSearch.js'
 import './PatientDashboardPage.css'
-
-const records = [
-  {
-    date: '22/01/2026',
-    description: 'Correção do diagnóstico de 15/01',
-    responsible: 'Dra. Ana Souza',
-  },
-  {
-    date: '05/03/2026',
-    description: 'Exame de imagem',
-    responsible: 'Laboratório B',
-  },
-  {
-    date: '10/03/2026',
-    description: 'Observação clínica',
-    responsible: 'Dr. Pedro Lima',
-  },
-]
-
-const activities = [
-  {
-    title: 'Dra. Ana acessou seus exames',
-    detail: 'Hoje, 14:02',
-  },
-  {
-    title: 'Novo exame adicionado',
-    detail: 'Laboratório B · 05/03',
-  },
-  {
-    title: 'Autorização criada para Dr. Pedro',
-    detail: '28/11',
-  },
-  {
-    title: 'Observação clínica registrada',
-    detail: 'Dr. Pedro · 10/03',
-  },
-]
-
-const metrics = [
-  {
-    label: 'Registros no histórico',
-    value: '12',
-    detail: '+2 neste mês',
-  },
-  {
-    label: 'Última atualização',
-    value: '10/03',
-    detail: 'Dr. Pedro Lima',
-  },
-  {
-    label: 'Autorizações ativas',
-    value: '2',
-    detail: '1 expira em 2 dias',
-  },
-  {
-    label: 'Integridade verificada',
-    value: '100%',
-    detail: '12 de 12 registros',
-  },
-]
 
 function PatientDashboardPage() {
   const navigate = useNavigate()
   const patientName = getStoredSession()?.name || 'paciente'
   const [searchValue, setSearchValue] = useState('')
   const [notice, setNotice] = useState('')
+  const [records, setRecords] = useState([])
+  const [authorizations, setAuthorizations] = useState([])
+  const [activities, setActivities] = useState([])
+  const [isLoading, setIsLoading] = useState(true)
 
-  const visibleAuthorizations = patientAuthorizations.filter(
+  useEffect(() => {
+    let isCurrent = true
+    async function loadDashboard() {
+      try {
+        const [loadedRecords, loadedAuthorizations] = await Promise.all([
+          loadPatientRecords(),
+          loadPatientAuthorizations(),
+        ])
+        const loadedActivities = await loadPatientAuditEvents(loadedRecords)
+        if (!isCurrent) return
+        setRecords(loadedRecords)
+        setAuthorizations(loadedAuthorizations)
+        setActivities(loadedActivities)
+      } catch (error) {
+        if (isCurrent) setNotice(error.message || 'Não foi possível carregar o painel.')
+      } finally {
+        if (isCurrent) setIsLoading(false)
+      }
+    }
+    loadDashboard()
+    return () => {
+      isCurrent = false
+    }
+  }, [])
+
+  const activeAuthorizations = authorizations.filter(
+    (authorization) => authorization.status === 'active',
+  )
+  const visibleAuthorizations = activeAuthorizations.filter(
     (authorization) =>
-      authorization.status === 'active' &&
       matchesSearch(
         searchValue,
         authorization.professional,
         authorization.specialty,
         authorization.documents,
-        authorization.dashboardExpiration,
+        authorization.expirationDate,
       ),
   )
   const visibleRecords = records.filter((record) =>
@@ -92,8 +67,40 @@ function PatientDashboardPage() {
     ),
   )
   const visibleActivities = activities.filter((activity) =>
-    matchesSearch(searchValue, activity.title, activity.detail),
+    matchesSearch(
+      searchValue,
+      activity.professional,
+      activity.action,
+      activity.resource,
+      activity.dateLabel,
+    ),
   )
+  const latestRecord = records[0]
+  const confirmedRecords = records.filter(
+    (record) => record.status === 'confirmed',
+  ).length
+  const metrics = [
+    {
+      label: 'Registros no histórico',
+      value: isLoading ? '…' : records.length,
+      detail: 'Lidos da blockchain',
+    },
+    {
+      label: 'Última atualização',
+      value: latestRecord?.date || '—',
+      detail: latestRecord?.responsible || 'Nenhum registro',
+    },
+    {
+      label: 'Autorizações ativas',
+      value: isLoading ? '…' : activeAuthorizations.length,
+      detail: 'Validade conferida pelo último bloco',
+    },
+    {
+      label: 'Documentos confirmados',
+      value: isLoading ? '…' : `${confirmedRecords}/${records.length}`,
+      detail: 'Confirmados na API e na blockchain',
+    },
+  ]
 
   return (
     <PatientLayout
@@ -175,7 +182,7 @@ function PatientDashboardPage() {
                         <span
                           className={`patient-badge is-${authorization.statusTone}`}
                         >
-                          {authorization.dashboardExpiration}
+                          {authorization.expirationDate}
                         </span>
                       </td>
                       <td>
@@ -216,7 +223,7 @@ function PatientDashboardPage() {
                 </thead>
                 <tbody>
                   {visibleRecords.map((record) => (
-                    <tr key={`${record.date}-${record.description}`}>
+                  <tr key={record.id}>
                       <td>{record.date}</td>
                       <td>{record.description}</td>
                       <td>{record.responsible}</td>
@@ -225,7 +232,9 @@ function PatientDashboardPage() {
                   {visibleRecords.length === 0 && (
                     <tr>
                       <td className="patient-empty-cell" colSpan="3">
-                        Nenhum registro corresponde à busca.
+                        {isLoading
+                          ? 'Carregando registros da blockchain…'
+                          : 'Nenhum registro corresponde à busca.'}
                       </td>
                     </tr>
                   )}
@@ -242,17 +251,19 @@ function PatientDashboardPage() {
           <h2 id="activity-title">Atividade recente</h2>
           <ul className="patient-activity-list">
             {visibleActivities.map((activity) => (
-              <li className="patient-activity-item" key={activity.title}>
+              <li className="patient-activity-item" key={activity.id}>
                 <span aria-hidden="true" className="patient-activity-dot" />
                 <span>
-                  {activity.title}
-                  <small>{activity.detail}</small>
+                  {activity.action} · {activity.resource}
+                  <small>{activity.professional} · {activity.dateLabel}</small>
                 </span>
               </li>
             ))}
             {visibleActivities.length === 0 && (
               <li className="patient-empty-activity">
-                Nenhuma atividade corresponde à busca.
+                {isLoading
+                  ? 'Carregando auditoria…'
+                  : 'Nenhuma atividade corresponde à busca.'}
               </li>
             )}
           </ul>

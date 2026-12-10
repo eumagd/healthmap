@@ -124,6 +124,11 @@
   color: var(--color-success);
 }
 
+.history-integrity-badge.is-pending {
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+}
+
 .history-open {
   min-height: 30px;
   padding: 0 12px;

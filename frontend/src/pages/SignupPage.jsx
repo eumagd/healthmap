@@ -34,39 +34,122 @@ function getContractErrorName(error, contractInterface) {
   }
 }
 
+function isValidCpf(value) {
+  const digits = value.replace(/\D/g, '')
+  if (!/^\d{11}$/.test(digits) || /^(\d)\1+$/.test(digits)) return false
+
+  for (const length of [9, 10]) {
+    let sum = 0
+    for (let index = 0; index < length; index += 1) {
+      sum += Number(digits[index]) * (length + 1 - index)
+    }
+    const remainder = (sum * 10) % 11
+    const checkDigit = remainder === 10 ? 0 : remainder
+    if (checkDigit !== Number(digits[length])) return false
+  }
+
+  return true
+}
+
+function isValidCnpj(value) {
+  const digits = value.replace(/\D/g, '')
+  if (!/^\d{14}$/.test(digits) || /^(\d)\1+$/.test(digits)) return false
+
+  const weights = [
+    [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2],
+    [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2],
+  ]
+
+  for (const weightSet of weights) {
+    const total = digits
+      .slice(0, weightSet.length)
+      .split('')
+      .reduce(
+        (sum, digit, index) => sum + Number(digit) * weightSet[index],
+        0,
+      )
+    const remainder = total % 11
+    const checkDigit = remainder < 2 ? 0 : 11 - remainder
+    if (checkDigit !== Number(digits[weightSet.length])) return false
+  }
+
+  return true
+}
+
 const profiles = [
   {
     id: 'patient',
     label: 'Paciente',
-    nameLabel: 'Nome completo',
-    documentLabel: 'CPF',
-    documentPlaceholder: '000.000.000-00',
+    description:
+      'Titular do histórico, controla quem pode acessar suas informações de saúde.',
   },
   {
     id: 'laboratory',
     label: 'Laboratório',
-    nameLabel: 'Nome do laboratório',
-    documentLabel: 'CNPJ',
-    documentPlaceholder: '00.000.000/0000-00',
+    description: 'Instituição que cadastra exames para seus pacientes.',
   },
   {
     id: 'doctor',
     label: 'Médico',
-    nameLabel: 'Nome completo',
-    documentLabel: 'CPF',
-    documentPlaceholder: '000.000.000-00',
+    description:
+      'Profissional que consulta registros autorizados e inclui diagnósticos e prescrições.',
   },
 ]
 
 function SignupPage() {
-  const [selectedProfile, setSelectedProfile] = useState('doctor')
+  const [selectedProfile, setSelectedProfile] = useState('')
+  const [formValues, setFormValues] = useState({
+    name: '',
+    email: '',
+    document: '',
+    crm: '',
+    specialty: '',
+  })
   const [message, setMessage] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [submissionStage, setSubmissionStage] = useState('')
   const profile = profiles.find(({ id }) => id === selectedProfile)
+  const isDocumentValid =
+    selectedProfile === 'laboratory'
+      ? isValidCnpj(formValues.document)
+      : isValidCpf(formValues.document)
+  const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+    formValues.email.trim(),
+  )
+  const profileFields = [
+    formValues.name,
+    formValues.email,
+    formValues.document,
+    ...(selectedProfile === 'doctor'
+      ? [formValues.crm, formValues.specialty]
+      : []),
+  ]
+  const isFormValid =
+    Boolean(profile) &&
+    profileFields.every((value) => value.trim()) &&
+    isDocumentValid &&
+    isEmailValid
+
+  function updateFormValue(event) {
+    const { name, value } = event.target
+    setFormValues((currentValues) => ({ ...currentValues, [name]: value }))
+  }
+
+  function selectProfile(id) {
+    setSelectedProfile(id)
+    setFormValues((currentValues) => ({
+      name: currentValues.name,
+      email: currentValues.email,
+      document: '',
+      crm: '',
+      specialty: '',
+    }))
+    setMessage('')
+  }
 
   async function handleSubmit(event) {
     event.preventDefault()
+    if (!isFormValid) return
     setMessage('')
     setIsSubmitting(true)
     setSubmissionStage('wallet')
@@ -116,22 +199,8 @@ function SignupPage() {
         specialty: form.get('specialty') || undefined,
       }
 
-      const validationResponse = await fetch('http://localhost:3001/api/users/validate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(cadastroPayload),
-      })
-      const validationResult = await validationResponse.json()
-      if (!validationResponse.ok) {
-        const error = new Error(
-          validationResult.error || 'Os dados do cadastro são inválidos.',
-        )
-        error.code = 'API_ERROR'
-        throw error
-      }
-
       const hasIdentity = await registry.hasIdentity(address)
-      if (!validationResult.identityExists && !hasIdentity) {
+      if (!hasIdentity) {
         stage = 'signature'
         setSubmissionStage(stage)
         const keyPair = await deriveKeyPair(signer)
@@ -204,140 +273,157 @@ function SignupPage() {
     <AuthLayout panelLabel="Cadastro">
       <form
         className="signup-form"
-        key={selectedProfile}
         onSubmit={handleSubmit}
       >
-        <ol className="signup-stepper" aria-label="Etapas do cadastro">
-          <li className="is-complete">
-            <span aria-hidden="true" className="signup-step-number">
-              1
-            </span>
-            Perfil
-          </li>
-          <li aria-current="step" className="is-current">
-            <span aria-hidden="true" className="signup-step-number">
-              2
-            </span>
-            Dados
-          </li>
-          <li>
-            <span aria-hidden="true" className="signup-step-number">
-              3
-            </span>
-            Identidade
-          </li>
-        </ol>
-
         <header className="signup-heading">
           <h2>Criar conta</h2>
-          <p>Informe seus dados para continuar o cadastro.</p>
+          <p>Escolha seu perfil para iniciar o cadastro.</p>
         </header>
 
-        <div className="signup-profiles" role="group" aria-label="Tipo de conta">
-          {profiles.map(({ id, label }) => (
-            <button
-              aria-pressed={selectedProfile === id}
+        <div
+          aria-labelledby="signup-profile-label"
+          className="signup-profiles"
+          role="radiogroup"
+        >
+          <p className="signup-profile-label" id="signup-profile-label">
+            Qual perfil descreve você?
+          </p>
+          {profiles.map(({ id, label, description }) => (
+            <label
               className={
                 selectedProfile === id
                   ? 'signup-profile is-selected'
                   : 'signup-profile'
               }
               key={id}
-              onClick={() => {
-                setSelectedProfile(id)
-                setMessage('')
-              }}
-              type="button"
             >
-              {label}
-            </button>
+              <input
+                checked={selectedProfile === id}
+                name="profile"
+                onChange={() => selectProfile(id)}
+                required
+                type="radio"
+                value={id}
+                disabled={isSubmitting}
+              />
+              <span className="signup-profile-copy">
+                <span className="signup-profile-name">{label}</span>
+                <span className="signup-profile-description">{description}</span>
+              </span>
+            </label>
           ))}
         </div>
 
-        <div className="signup-grid">
-          <label className="signup-field signup-field--full" htmlFor="signup-name">
-            <span>{profile.nameLabel}</span>
-            <input
-              autoComplete="name"
-              id="signup-name"
-              name="name"
-              placeholder={
-                selectedProfile === 'laboratory'
-                  ? 'Nome da instituição'
-                  : 'Seu nome completo'
-              }
-              required
-            />
-          </label>
+        {profile && (
+          <>
+            <div className="signup-grid">
+              <label className="signup-field signup-field--full" htmlFor="signup-name">
+                <span>
+                  {selectedProfile === 'laboratory'
+                    ? 'Nome do laboratório'
+                    : 'Nome completo'}
+                </span>
+                <input
+                  autoComplete="name"
+                  id="signup-name"
+                  name="name"
+                  onChange={updateFormValue}
+                  placeholder={
+                    selectedProfile === 'laboratory'
+                      ? 'Nome do laboratório'
+                      : 'Seu nome completo'
+                  }
+                  required
+                  value={formValues.name}
+                />
+              </label>
 
-          <label className="signup-field" htmlFor="signup-document">
-            <span>{profile.documentLabel}</span>
-            <input
-              autoComplete="off"
-              id="signup-document"
-              inputMode="numeric"
-              name="document"
-              placeholder={profile.documentPlaceholder}
-              required
-            />
-          </label>
+              <label className="signup-field" htmlFor="signup-document">
+                <span>{selectedProfile === 'laboratory' ? 'CNPJ' : 'CPF'}</span>
+                <input
+                  autoComplete="off"
+                  id="signup-document"
+                  inputMode="numeric"
+                  name="document"
+                  onChange={updateFormValue}
+                  placeholder={
+                    selectedProfile === 'laboratory'
+                      ? '00.000.000/0000-00'
+                      : '000.000.000-00'
+                  }
+                  required
+                  value={formValues.document}
+                />
+              </label>
 
-          {selectedProfile === 'doctor' && (
-            <label className="signup-field" htmlFor="signup-crm">
-              <span>CRM</span>
-              <input
-                autoComplete="off"
-                id="signup-crm"
-                name="crm"
-                placeholder="12345-UF"
-                required
-              />
-            </label>
-          )}
+              {selectedProfile === 'doctor' && (
+                <label className="signup-field" htmlFor="signup-crm">
+                  <span>CRM</span>
+                  <input
+                    autoComplete="off"
+                    id="signup-crm"
+                    name="crm"
+                    onChange={updateFormValue}
+                    placeholder="12345-UF"
+                    required
+                    value={formValues.crm}
+                  />
+                </label>
+              )}
 
-          {selectedProfile === 'doctor' && (
-            <label
-              className="signup-field signup-field--full"
-              htmlFor="signup-specialty"
-            >
-              <span>Especialidade</span>
-              <input
-                autoComplete="off"
-                id="signup-specialty"
-                name="specialty"
-                placeholder="Ex.: Cardiologia"
-                required
-              />
-            </label>
-          )}
+              {selectedProfile === 'doctor' && (
+                <label
+                  className="signup-field signup-field--full"
+                  htmlFor="signup-specialty"
+                >
+                  <span>Especialidade</span>
+                  <input
+                    autoComplete="off"
+                    id="signup-specialty"
+                    name="specialty"
+                    onChange={updateFormValue}
+                    placeholder="Ex.: Cardiologia"
+                    required
+                    value={formValues.specialty}
+                  />
+                </label>
+              )}
 
-          <label className="signup-field signup-field--full" htmlFor="signup-email">
-            <span>E-mail</span>
-            <input
-              autoComplete="email"
-              id="signup-email"
-              name="email"
-              placeholder="voce@email.com"
-              required
-              type="email"
-            />
-          </label>
-        </div>
+              <label className="signup-field signup-field--full" htmlFor="signup-email">
+                <span>E-mail</span>
+                <input
+                  autoComplete="email"
+                  id="signup-email"
+                  name="email"
+                  onChange={updateFormValue}
+                  placeholder="voce@email.com"
+                  required
+                  type="email"
+                  value={formValues.email}
+                />
+              </label>
+            </div>
 
-        <p className="signup-notice">
-          {selectedProfile === 'doctor'
-            ? 'Sua identidade digital será gerada na blockchain ao concluir. Credenciais profissionais passam por validação.'
-            : 'A validação dos dados e a identidade digital serão realizadas nas próximas etapas.'}
-        </p>
+            <p className="signup-notice">
+              Sua identidade digital será gerada na blockchain ao concluir.
+              {selectedProfile !== 'patient' &&
+                ' Credenciais profissionais passam por validação.'}
+            </p>
+          </>
+        )}
 
-        <button className="signup-submit" type="submit" disabled={isSubmitting}>
+        <button
+          className="signup-submit"
+          type="submit"
+          disabled={!isFormValid || isSubmitting}
+        >
           {submissionStage === 'signature'
             ? 'Aguardando assinatura...'
             : submissionStage === 'transaction'
               ? 'Aguardando confirmação da transação...'
               : isSubmitting
                 ? 'Validando cadastro...'
-                : 'Continuar'}
+                : 'Concluir cadastro'}
         </button>
 
         {message && (
