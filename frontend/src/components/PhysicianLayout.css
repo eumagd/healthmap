@@ -1,26 +1,28 @@
 .physician-app {
   display: flex;
-  width: min(100%, 1280px);
+  width: 100%;
   min-height: 100vh;
-  margin: 0 auto;
-  background: var(--hm-background);
-  color: var(--hm-text);
-  font: 14px/1.45 Inter, Arial, sans-serif;
+  margin: 0;
+  background: var(--color-bg-bottom);
+  color: var(--color-text);
+  font: 14px/1.45 var(--font-body);
 }
 
 .physician-sidebar {
   position: sticky;
   top: 0;
   display: flex;
-  width: 232px;
+  width: clamp(220px, 16vw, 280px);
   height: 100vh;
-  flex: 0 0 232px;
+  flex: 0 0 clamp(220px, 16vw, 280px);
   flex-direction: column;
   gap: 4px;
   box-sizing: border-box;
   padding: 20px 14px;
-  border-right: 1px solid var(--hm-border);
-  background: #fff;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-right: 1px solid var(--color-border);
+  background: var(--color-chrome, var(--color-surface));
 }
 
 .physician-brand {
@@ -29,7 +31,7 @@
   gap: 10px;
   padding: 0 8px 20px;
   font-size: 18px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .physician-brand-icon {
@@ -37,9 +39,9 @@
   width: 30px;
   height: 30px;
   place-items: center;
-  border-radius: var(--hm-radius);
-  background: var(--hm-green);
-  color: #fff;
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
 }
 
 .physician-brand-icon svg {
@@ -60,9 +62,9 @@
   gap: 10px;
   padding: 8px 10px;
   border: 0;
-  border-radius: var(--hm-radius);
+  border-radius: var(--radius-md);
   background: transparent;
-  color: #3e505b;
+  color: var(--color-text-muted);
   cursor: pointer;
   font-size: 14px;
   font-weight: 500;
@@ -71,12 +73,12 @@
 }
 
 .physician-nav-item:hover {
-  background: #f4f7f8;
+  background: var(--color-surface-raised);
 }
 
 .physician-nav-item.is-active {
-  background: var(--hm-green-light);
-  color: var(--hm-green-hover);
+  background: var(--color-brand-tint-1);
+  color: var(--color-primary-hover);
   font-weight: 600;
 }
 
@@ -86,7 +88,7 @@
 .physician-new-record:focus-visible,
 .physician-cancel-record:focus-visible,
 .physician-view-record:focus-visible {
-  outline: 3px solid #78c8bb;
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -102,13 +104,13 @@
   gap: 10px;
   margin-top: auto;
   padding: 12px 6px 0;
-  border-top: 1px solid #e3eaee;
+  border-top: 1px solid var(--color-brand-tint-2);
   font-weight: 600;
 }
 
 .physician-user small {
   display: block;
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   font-size: 12px;
   font-weight: 400;
 }
@@ -120,10 +122,10 @@
   flex: 0 0 34px;
   place-items: center;
   border-radius: 50%;
-  background: #cfe8e4;
-  color: var(--hm-green-hover);
+  background: var(--color-brand-tint-1);
+  color: var(--color-primary-hover);
   font-size: 13px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .physician-main {
@@ -142,9 +144,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 0 32px;
-  border-bottom: 1px solid var(--hm-border);
-  background: #fff;
+  padding: 0 clamp(1.25rem, 3vw, 3.5rem);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-chrome, var(--color-surface));
 }
 
 .physician-search {
@@ -154,15 +156,15 @@
   align-items: center;
   gap: 8px;
   padding: 0 12px;
-  border: 1px solid var(--hm-border);
-  border-radius: var(--hm-radius);
-  background: var(--hm-background);
-  color: var(--hm-text-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-input, var(--color-bg-bottom));
+  color: var(--color-text-muted);
 }
 
 .physician-search:focus-within {
-  border-color: var(--hm-green);
-  outline: 2px solid rgb(15 118 110 / 16%);
+  border-color: var(--color-primary);
+  outline: 2px solid color-mix(in srgb, var(--color-primary) 20%, transparent);
 }
 
 .physician-search input {
@@ -172,12 +174,12 @@
   border: 0;
   outline: 0;
   background: transparent;
-  color: var(--hm-text);
+  color: var(--color-text);
   font-size: 13px;
 }
 
 .physician-search input::placeholder {
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
 }
 
 .physician-topbar-actions {
@@ -193,22 +195,22 @@
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: var(--hm-radius);
+  border-radius: var(--radius-md);
   background: transparent;
-  color: #3e505b;
+  color: var(--color-text-muted);
   cursor: pointer;
 }
 
 .physician-notifications:hover {
-  background: var(--hm-background);
+  background: var(--color-input, var(--color-bg-bottom));
 }
 
 .physician-notice {
   padding: 10px 12px;
-  border: 1px solid #b5ddd6;
-  border-radius: var(--hm-radius);
-  background: var(--hm-green-light);
-  color: var(--hm-green-dark);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-brand-tint-1);
+  color: var(--color-primary-hover);
   font-size: 13px;
 }
 
@@ -218,22 +220,7 @@
   flex: 1;
   flex-direction: column;
   gap: 18px;
-  padding: 24px 32px;
-}
-
-@media (max-width: 1000px) {
-  .physician-sidebar {
-    width: 210px;
-    flex-basis: 210px;
-  }
-
-  .physician-topbar {
-    padding: 0 20px;
-  }
-
-  .physician-content {
-    padding: 20px;
-  }
+  padding: 24px clamp(1.25rem, 3vw, 3.5rem);
 }
 
 @media (max-width: 700px) {
@@ -246,12 +233,13 @@
     width: 100%;
     height: auto;
     flex: 0 0 auto;
+    overflow: visible;
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
     padding: 12px;
     border-right: 0;
-    border-bottom: 1px solid var(--hm-border);
+    border-bottom: 1px solid var(--color-border);
   }
 
   .physician-brand {

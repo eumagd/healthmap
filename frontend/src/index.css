@@ -3,34 +3,197 @@
 
 html {
   overflow-x: clip;
-}
-
-:root {
-  font-family: Inter, Arial, sans-serif;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  color-scheme: light;
-}
-
-* {
-  box-sizing: border-box;
+  background: var(--color-bg-bottom);
 }
 
 body {
   min-width: 320px;
   min-height: 100vh;
   margin: 0;
-  background: var(--hm-background);
-  color: var(--hm-text);
+  background: linear-gradient(
+    135deg,
+    var(--color-bg-top),
+    var(--color-bg-bottom)
+  );
+  background-attachment: fixed;
+  color: var(--color-text);
+  font-family: var(--font-body);
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+html[data-theme="dark"] body {
+  background:
+    radial-gradient(
+      ellipse at 50% 0%,
+      color-mix(in srgb, var(--color-primary) 10%, transparent),
+      transparent 46%
+    ),
+    var(--color-bg-bottom);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: var(--font-display);
+}
+
+a {
+  color: var(--color-link);
+}
+
+a:hover {
+  color: var(--color-primary-hover);
+}
+
+* {
+  box-sizing: border-box;
 }
 
 button,
-input {
+input,
+select,
+textarea {
   font: inherit;
+}
+
+:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+body :is([class$="-card"], [class*="-card "]) {
+  border: 1px solid var(--color-card-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+body :is(.audit-filters, .record-preview, .physician-document-dialog) {
+  border: 1px solid var(--color-card-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-card);
+}
+
+html[data-theme="dark"] :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+  border-color: var(--color-border);
+  background-color: var(--color-input);
+  color: var(--color-text);
+}
+
+html[data-theme="dark"] :is(.patient-app, .physician-app, .lab-app, .admin-app) {
+  background: transparent;
+}
+
+html[data-theme="dark"] ::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+html[data-theme="dark"] :is(.patient-search:focus-within, .physician-search:focus-within, .lab-search:focus-within, .admin-search input:focus, .login-field input:focus, .signup-field input:focus) {
+  border-color: var(--color-focus);
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+html[data-theme="dark"] :is(.patient-sidebar, .patient-topbar, .physician-sidebar, .physician-topbar, .lab-sidebar, .lab-topbar, .admin-sidebar, .admin-topbar) {
+  background-color: var(--color-chrome);
+}
+
+html[data-theme="dark"] :is(.patient-search, .physician-search, .lab-search) {
+  background-color: var(--color-input);
+}
+
+html[data-theme="dark"] :is(.patient-nav-item.is-active, .physician-nav-item.is-active, .lab-nav-item.is-active, .admin-nav-item.is-active) {
+  background: var(--color-brand-tint-1);
+  color: var(--color-link);
+}
+
+html[data-theme="dark"] :is(.patient-metric small, .physician-metric small, .lab-metric small.is-positive, .patient-avatar, .physician-avatar, .lab-avatar, .admin-avatar, .share-doctor-avatar, .admin-table code, .lab-table code, .audit-table code, .admin-card-heading span, .lab-process-list li > span, .physician-record-list li > span:first-child, .patient-activity-dot) {
+  color: var(--color-text-muted);
+}
+
+html[data-theme="dark"] :is(.patient-notice, .physician-notice, .lab-notice, .admin-message, .share-info, .record-storage-notice, .physician-access-summary, .physician-record-encryption, .authorization-share-note, .signup-notice, .physician-original-record-badge) {
+  border-color: var(--color-border);
+  background: var(--color-info-bg);
+  color: var(--color-info);
+}
+
+html[data-theme="dark"] :is(.patient-badge.is-muted, .admin-role) {
+  background: var(--color-info-bg);
+  color: var(--color-info);
+}
+
+html[data-theme="dark"] :is(.lab-patient-found, .physician-record-permission.is-allowed) {
+  border-color: var(--color-border);
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+html[data-theme="dark"] .physician-record-permission.is-denied {
+  border-color: var(--color-border);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+html[data-theme="dark"] :is(.patient-activity-dot, .physician-record-list li > span:first-child) {
+  background: var(--color-text-muted);
+}
+
+html[data-theme="dark"] :is(.patient-avatar, .physician-avatar, .lab-avatar, .admin-avatar, .share-doctor-avatar, .admin-card-heading span, .lab-process-list li > span) {
+  background: var(--color-brand-tint-2);
+}
+
+html[data-theme="dark"] :is(.patient-brand-icon, .physician-brand-icon, .lab-brand-icon, .admin-brand-icon, .auth-brand-icon) {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+html[data-theme="dark"] .auth-story {
+  border-right: 1px solid var(--color-border);
+  background: var(--color-chrome);
+  color: var(--color-text);
+}
+
+html[data-theme="dark"] :is(.brand, .story-title, .feature-item strong) {
+  color: var(--color-text);
+}
+
+html[data-theme="dark"] .feature-item {
+  color: var(--color-text-muted);
+}
+
+html[data-theme="dark"] .brand-icon {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+}
+
+html[data-theme="dark"] :is(.signup-message, .login-message) {
+  color: var(--color-info);
+}
+
+html[data-theme="dark"] :is(.patient-nav-item.is-active, .physician-nav-item.is-active, .lab-nav-item.is-active, .admin-nav-item.is-active, .share-step.is-complete, .share-step.is-current, .signup-stepper .is-complete, .signup-stepper .is-current) {
+  color: var(--color-link);
 }
 
 #root {
   min-height: 100vh;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
 }

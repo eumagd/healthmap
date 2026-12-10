@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import ThemeToggle from './ThemeToggle.jsx'
 import './AuthLayout.css'
 
 const features = [
@@ -76,6 +77,9 @@ function AuthLayout({ children, panelLabel }) {
 
   return (
     <main className="auth-shell">
+      <div className="auth-theme-toggle">
+        <ThemeToggle />
+      </div>
       <section className="auth-story" aria-label="Sobre o HealthMap">
         <div className="brand">
           <span className="brand-icon">

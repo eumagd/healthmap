@@ -13,7 +13,7 @@
 
 .audit-heading p {
   margin: 4px 0 0;
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   font-size: 13px;
 }
 
@@ -23,10 +23,10 @@
   align-items: center;
   justify-content: center;
   padding: 0 14px;
-  border: 1px solid #b9ccd3;
-  border-radius: var(--hm-radius);
-  background: #fff;
-  color: var(--hm-green-hover);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-primary-hover);
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
@@ -34,7 +34,7 @@
 }
 
 .audit-export:hover {
-  background: var(--hm-green-light);
+  background: var(--color-brand-tint-1);
 }
 
 .audit-filters {
@@ -42,9 +42,9 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
   padding: 16px;
-  border: 1px solid var(--hm-border);
-  border-radius: 12px;
-  background: #fff;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
 }
 
 .audit-filter {
@@ -52,7 +52,7 @@
   min-width: 0;
   flex-direction: column;
   gap: 5px;
-  color: #26363f;
+  color: var(--color-text);
   font-size: 13px;
   font-weight: 600;
 }
@@ -61,16 +61,16 @@
   width: 100%;
   min-height: 40px;
   padding: 0 12px;
-  border: 1px solid #b9ccd3;
-  border-radius: var(--hm-radius);
-  background: #fff;
-  color: var(--hm-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 14px;
 }
 
 .audit-filter select:focus-visible,
 .audit-export:focus-visible {
-  outline: 3px solid #78c8bb;
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -83,8 +83,8 @@
 }
 
 .audit-table code {
-  color: var(--hm-green-hover);
-  font-family: Consolas, monospace;
+  color: var(--color-primary-hover);
+  font-family: var(--font-monospace);
   font-size: 12px;
   white-space: nowrap;
 }

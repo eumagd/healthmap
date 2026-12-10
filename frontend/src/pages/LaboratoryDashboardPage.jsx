@@ -1,44 +1,73 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import LaboratoryLayout from '../components/LaboratoryLayout.jsx'
-import laboratoryUploads from '../data/laboratoryUploads.js'
+import { getStoredSession } from '../services/auth.js'
+import { getLaboratoryDocuments } from '../services/api.js'
 import matchesSearch from '../utils/matchesSearch.js'
 import './LaboratoryDashboardPage.css'
 
-const metrics = [
-  {
-    label: 'Enviados hoje',
-    value: '18',
-    detail: '+4 vs. ontem',
-    tone: 'positive',
-  },
-  {
-    label: 'Processando',
-    value: '2',
-    detail: 'Registro em andamento',
-    tone: 'neutral',
-  },
-  {
-    label: 'Registrados no mês',
-    value: '96',
-    detail: '100% na blockchain',
-    tone: 'positive',
-  },
-]
+const categoryLabels = {
+  exam: 'Exame',
+  diagnosis: 'Diagnóstico',
+  prescription: 'Prescrição',
+}
 
 function LaboratoryDashboardPage() {
   const [searchValue, setSearchValue] = useState('')
   const [notice, setNotice] = useState('')
-  const visibleUploads = laboratoryUploads.filter((upload) =>
+  const [documents, setDocuments] = useState([])
+  const [pendingCount, setPendingCount] = useState(0)
+  const [isLoading, setIsLoading] = useState(true)
+  const [pageError, setPageError] = useState('')
+
+  useEffect(() => {
+    let isCurrent = true
+    const session = getStoredSession()
+    if (!session?.token) {
+      setPageError('Sessão expirada. Conecte-se novamente.')
+      setIsLoading(false)
+      return undefined
+    }
+
+    getLaboratoryDocuments({ token: session.token })
+      .then((result) => {
+        if (!isCurrent) return
+        setDocuments(result.documents)
+        setPendingCount(result.pendingCount)
+      })
+      .catch((error) => {
+        if (isCurrent) setPageError(error.message)
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoading(false)
+      })
+
+    return () => {
+      isCurrent = false
+    }
+  }, [])
+
+  const visibleUploads = documents.filter((document) =>
     matchesSearch(
       searchValue,
-      upload.patient,
-      upload.exam,
-      upload.submittedAt,
-      upload.hash,
-      upload.statusLabel,
+      document.patient,
+      categoryLabels[document.category],
+      document.createdAt,
+      document.contentHash,
+      document.recordId,
+      document.status,
     ),
   )
+  const today = new Date().toLocaleDateString('pt-BR')
+  const confirmedToday = documents.filter(
+    (document) =>
+      new Date(document.createdAt * 1000).toLocaleDateString('pt-BR') === today,
+  ).length
+  const metrics = [
+    { label: 'Documentos confirmados', value: documents.length, detail: 'Blockchain e API' },
+    { label: 'Confirmados hoje', value: confirmedToday, detail: 'Registros on-chain' },
+    { label: 'Pendentes', value: pendingCount, detail: 'Aguardando registro na blockchain' },
+  ]
 
   return (
     <LaboratoryLayout
@@ -87,43 +116,66 @@ function LaboratoryDashboardPage() {
         aria-labelledby="lab-uploads-title"
         className="lab-card lab-uploads-card"
       >
-        <h2 id="lab-uploads-title">Últimos envios</h2>
+        <h2 id="lab-uploads-title">Documentos confirmados</h2>
+        {pageError && (
+          <p className="lab-load-error" role="alert">
+            {pageError}
+          </p>
+        )}
         <div className="lab-table-scroll">
           <table className="lab-table">
             <caption className="lab-sr-only">
-              Exames enviados recentemente pelo laboratório
+              Documentos confirmados pelo laboratório na blockchain
             </caption>
             <thead>
               <tr>
-                <th scope="col">Paciente</th>
-                <th scope="col">Exame</th>
-                <th scope="col">Enviado em</th>
-                <th scope="col">Hash</th>
+                <th scope="col">Carteira do paciente</th>
+                <th scope="col">Categoria</th>
+                <th scope="col">Registrado em</th>
+                <th scope="col">Hash do conteúdo cifrado</th>
                 <th scope="col">Status</th>
               </tr>
             </thead>
             <tbody>
-              {visibleUploads.map((upload) => (
-                <tr key={upload.id}>
-                  <td>{upload.patient}</td>
+              {visibleUploads.map((document) => (
+                <tr key={document.id}>
                   <td>
-                    <strong>{upload.exam}</strong>
-                  </td>
-                  <td>{upload.submittedAt}</td>
-                  <td>
-                    <code>{upload.hash}</code>
+                    <code>{document.patient}</code>
                   </td>
                   <td>
-                    <span className={`lab-status is-${upload.status}`}>
-                      {upload.statusLabel}
+                    <strong>
+                      {categoryLabels[document.category] || document.category}
+                    </strong>
+                    <small className="lab-record-id">
+                      Registro #{document.recordId}
+                    </small>
+                  </td>
+                  <td>
+                    {new Date(document.createdAt * 1000).toLocaleString('pt-BR')}
+                  </td>
+                  <td>
+                    <code>{document.contentHash}</code>
+                  </td>
+                  <td>
+                    <span className="lab-status is-confirmed">
+                      Confirmado
                     </span>
                   </td>
                 </tr>
               ))}
-              {visibleUploads.length === 0 && (
+              {!isLoading && !pageError && visibleUploads.length === 0 && (
                 <tr>
                   <td className="lab-empty-cell" colSpan="5">
-                    Nenhum envio corresponde à busca.
+                    {documents.length === 0
+                      ? 'Nenhum documento confirmado foi enviado por este laboratório.'
+                      : 'Nenhum documento corresponde à busca.'}
+                  </td>
+                </tr>
+              )}
+              {isLoading && (
+                <tr>
+                  <td className="lab-empty-cell" colSpan="5">
+                    Carregando documentos confirmados…
                   </td>
                 </tr>
               )}

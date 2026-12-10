@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { NavLink } from 'react-router-dom'
 import AuthenticatedUser from './AuthenticatedUser.jsx'
+import ThemeToggle from './ThemeToggle.jsx'
 import './LaboratoryLayout.css'
 
 const navigation = [
@@ -150,6 +151,7 @@ function LaboratoryLayout({
           </label>
 
           <div className="lab-topbar-actions">
+            <ThemeToggle />
             <button
               aria-label="Notificações"
               className="lab-notifications"

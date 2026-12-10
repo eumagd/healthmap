@@ -6,22 +6,22 @@
 
 .physician-page-heading p {
   margin: 4px 0 0;
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   font-size: 13px;
 }
 
 .physician-metrics {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 18px;
 }
 
 .physician-card {
   min-width: 0;
   padding: 18px 20px;
-  border: 1px solid var(--hm-border);
-  border-radius: 12px;
-  background: #fff;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
 }
 
 .physician-metric {
@@ -31,7 +31,7 @@
 }
 
 .physician-metric > span {
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   font-size: 13px;
 }
 
@@ -41,14 +41,14 @@
 }
 
 .physician-metric small {
-  color: var(--hm-green-hover);
+  color: var(--color-primary-hover);
   font-size: 12px;
   font-weight: 600;
 }
 
 .physician-dashboard-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(250px, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
   align-items: start;
   gap: 18px;
 }
@@ -73,8 +73,8 @@
 
 .physician-table th {
   padding: 8px 10px;
-  border-bottom: 1px solid var(--hm-border);
-  color: var(--hm-text-muted);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -82,7 +82,7 @@
 
 .physician-table td {
   padding: 11px 10px;
-  border-bottom: 1px solid #eef2f4;
+  border-bottom: 1px solid var(--color-border);
   vertical-align: middle;
 }
 
@@ -97,27 +97,27 @@
 
 .physician-patient-identity {
   margin-top: 2px;
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   font-size: 12px;
 }
 
 .physician-badge {
   display: inline-block;
   padding: 2px 9px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .physician-badge.is-ok {
-  background: #ddf3e8;
-  color: #14633a;
+  background: var(--color-success-bg);
+  color: var(--color-success);
 }
 
 .physician-badge.is-warning {
-  background: #fcefd0;
-  color: #7a4b00;
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
 }
 
 .physician-open {
@@ -126,10 +126,10 @@
   align-items: center;
   justify-content: center;
   padding: 0 10px;
-  border: 1px solid #b9ccd3;
-  border-radius: var(--hm-radius);
-  background: #fff;
-  color: var(--hm-green-hover);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-primary-hover);
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
@@ -138,12 +138,12 @@
 }
 
 .physician-open:hover {
-  background: var(--hm-green-light);
+  background: var(--color-brand-tint-1);
 }
 
 .physician-empty-cell {
   padding: 18px 10px !important;
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   text-align: center;
 }
 
@@ -158,7 +158,7 @@
   align-items: flex-start;
   gap: 10px;
   padding: 11px 0;
-  border-bottom: 1px solid #eef2f4;
+  border-bottom: 1px solid var(--color-border);
   font-size: 13px;
 }
 
@@ -172,33 +172,33 @@
   flex: 0 0 9px;
   margin-top: 5px;
   border-radius: 50%;
-  background: var(--hm-green);
+  background: var(--color-primary);
 }
 
 .physician-record-list time {
   margin-left: auto;
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   font-size: 12px;
   white-space: nowrap;
 }
 
 .physician-correct-recent-record {
-  color: var(--hm-text);
+  color: var(--color-text);
   text-decoration: none;
 }
 
 .physician-correct-recent-record:hover {
-  color: var(--hm-green-hover);
+  color: var(--color-primary-hover);
   text-decoration: underline;
 }
 
 .physician-correct-recent-record:focus-visible {
-  outline: 3px solid #78c8bb;
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 
 .physician-empty-records {
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
 }
 
 .physician-empty-records > span:first-child {

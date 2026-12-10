@@ -6,19 +6,20 @@
 
 .lab-exam-heading p {
   margin: 4px 0 0;
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   font-size: 13px;
 }
 
 .lab-exam-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(260px, 1fr);
+  grid-template-columns: minmax(0, 1.65fr) minmax(280px, 1fr);
   align-items: start;
   gap: 18px;
 }
 
 .lab-exam-form-column {
   display: flex;
+  width: min(100%, 76rem);
   min-width: 0;
   flex-direction: column;
   gap: 18px;
@@ -35,7 +36,7 @@
   min-width: 0;
   flex-direction: column;
   gap: 5px;
-  color: #26363f;
+  color: var(--color-text);
   font-size: 13px;
   font-weight: 600;
 }
@@ -46,10 +47,10 @@
   width: 100%;
   min-height: 40px;
   padding: 9px 12px;
-  border: 1px solid var(--hm-input-border);
-  border-radius: var(--hm-radius);
-  background: #fff;
-  color: var(--hm-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
   font: inherit;
   font-size: 14px;
   font-weight: 400;
@@ -63,7 +64,7 @@
 .lab-form-field input:focus-visible,
 .lab-form-field select:focus-visible,
 .lab-form-field textarea:focus-visible {
-  outline: 3px solid #78c8bb;
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -73,15 +74,15 @@
   gap: 10px;
   margin-top: 14px;
   padding: 10px 12px;
-  border: 1px solid #b5ddd6;
-  border-radius: var(--hm-radius);
-  background: var(--hm-green-light);
-  color: var(--hm-green-dark);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-brand-tint-1);
+  color: var(--color-primary-hover);
   font-size: 13px;
 }
 
 .lab-patient-found > span:first-child {
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .lab-patient-found strong,
@@ -91,7 +92,7 @@
 
 .lab-patient-found small {
   margin-top: 2px;
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   font-size: 12px;
   font-weight: 400;
 }
@@ -100,7 +101,7 @@
 .lab-file-error,
 .lab-form-error {
   margin: 10px 0 0;
-  color: #9b1c1c;
+  color: var(--color-danger);
   font-size: 13px;
 }
 
@@ -123,29 +124,29 @@
   justify-content: center;
   gap: 8px;
   padding: 18px;
-  border: 2px dashed #9db6bf;
-  border-radius: 12px;
-  background: #f7fafb;
-  color: #3e505b;
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-raised);
+  color: var(--color-text-muted);
   cursor: pointer;
   text-align: center;
 }
 
 .lab-dropzone:hover,
 .lab-dropzone.is-dragging {
-  border-color: var(--hm-green);
-  background: var(--hm-green-light);
+  border-color: var(--color-primary);
+  background: var(--color-brand-tint-1);
 }
 
 .lab-dropzone:focus-within {
-  outline: 3px solid #78c8bb;
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 
 .lab-dropzone svg {
   width: 24px;
   height: 24px;
-  color: var(--hm-green);
+  color: var(--color-primary);
 }
 
 .lab-dropzone strong {
@@ -153,7 +154,7 @@
 }
 
 .lab-dropzone > span:last-child {
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   font-size: 12px;
 }
 
@@ -184,10 +185,10 @@
 .lab-selected-file button {
   min-height: 30px;
   padding: 0 10px;
-  border: 1px solid #e8b4b0;
-  border-radius: var(--hm-radius);
-  background: #fff;
-  color: #9b1c1c;
+  border: 1px solid color-mix(in srgb, var(--color-danger) 32%, transparent);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-danger);
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
@@ -207,32 +208,32 @@
   align-items: center;
   justify-content: center;
   padding: 0 16px;
-  border: 1px solid var(--hm-green);
-  border-radius: var(--hm-radius);
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-md);
   font-size: 13px;
   font-weight: 600;
   text-decoration: none;
 }
 
 .lab-cancel-action {
-  background: #fff;
-  color: var(--hm-green-hover);
+  background: var(--color-surface);
+  color: var(--color-primary-hover);
 }
 
 .lab-submit-action {
-  background: var(--hm-green);
-  color: #fff;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   cursor: pointer;
 }
 
 .lab-submit-action:hover {
-  border-color: var(--hm-green-hover);
-  background: var(--hm-green-hover);
+  border-color: var(--color-primary-hover);
+  background: var(--color-primary-hover);
 }
 
 .lab-submit-action:disabled {
-  border-color: var(--hm-text-muted);
-  background: var(--hm-text-muted);
+  border-color: var(--color-text-muted);
+  background: var(--color-text-muted);
   cursor: wait;
   opacity: 0.75;
 }
@@ -240,7 +241,7 @@
 .lab-cancel-action:focus-visible,
 .lab-submit-action:focus-visible,
 .lab-selected-file button:focus-visible {
-  outline: 3px solid #78c8bb;
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -266,10 +267,10 @@
   flex: 0 0 26px;
   place-items: center;
   border-radius: 50%;
-  background: var(--hm-green-light);
-  color: var(--hm-green-hover);
+  background: var(--color-brand-tint-1);
+  color: var(--color-primary-hover);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .lab-process-list strong {
@@ -278,7 +279,7 @@
 
 .lab-process-list p {
   margin: 3px 0 0;
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   font-size: 12px;
   line-height: 1.5;
 }
@@ -286,8 +287,8 @@
 .lab-process-note {
   margin-top: 18px;
   padding-top: 14px;
-  border-top: 1px solid var(--hm-border);
-  color: var(--hm-text-muted);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
   font-size: 12px;
   line-height: 1.5;
 }

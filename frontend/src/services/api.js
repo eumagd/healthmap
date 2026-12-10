@@ -49,6 +49,53 @@ export async function confirmDocument({ token, documentId, recordId, wrappedKey 
   return result
 }
 
+export async function getLaboratoryDocuments({ token }) {
+  const response = await fetch(`${API_BASE_URL}/api/documents`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  const result = await readJson(response)
+  if (!response.ok) {
+    throw new Error(result.error || 'Não foi possível carregar os exames confirmados.')
+  }
+  return result
+}
+
+export async function searchDoctors({ token, query }) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/users/search?q=${encodeURIComponent(query)}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  const result = await readJson(response)
+  if (!response.ok) {
+    throw new Error(result.error || 'Não foi possível buscar médicos.')
+  }
+  return result.users
+}
+
+export async function getUserProfile({ token, address }) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/users/${encodeURIComponent(address)}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  const result = await readJson(response)
+  if (!response.ok) {
+    throw new Error(result.error || 'Não foi possível carregar o perfil do usuário.')
+  }
+  return result
+}
+
+export async function getPatientAudit({ token, address }) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/audit/${encodeURIComponent(address)}`,
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  const result = await readJson(response)
+  if (!response.ok) {
+    throw new Error(result.error || 'Não foi possível carregar a auditoria.')
+  }
+  return result.entries
+}
+
 export async function getDocumentKey({ token, recordId }) {
   const response = await fetch(
     `${API_BASE_URL}/api/documents/${encodeURIComponent(recordId.toString())}/key`,

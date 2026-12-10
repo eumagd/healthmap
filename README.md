@@ -1,130 +1,460 @@
 # HealthMap
 
-Aplicação acadêmica baseada em blockchain para registrar e gerenciar históricos médicos. A proposta é preservar a integridade dos registros e permitir que pacientes controlem o compartilhamento de suas informações com profissionais autorizados.
+HealthMap é uma dApp acadêmica da disciplina Blockchain e Web 3.0 da UFAL para registrar e compartilhar históricos médicos com integridade, autoria e controle de acesso pelo paciente.
 
 ## Estado atual
 
-O cadastro e o login por carteira estão integrados à API e ao contrato `HealthRegistry`; a validação administrativa e o envio de exames cifrados também têm integração inicial. As páginas de paciente e médico e os painéis ainda usam dados demonstrativos. O fluxo ponta a ponta de autorização, leitura e auditoria continua pendente.
+O projeto possui uma implementação ponta a ponta em desenvolvimento nas três camadas:
 
-### Chain
+- os contratos foram implantados e testados;
+- login, cadastro, administração e autorização funcionam com MetaMask;
+- documentos são cifrados no navegador e armazenados fora da blockchain;
+- o backend valida grants, categorias, prazo, escopo e hashes;
+- paciente, médico e laboratório possuem fluxos integrados;
+- auditoria on-chain e logs de acesso da API estão disponíveis;
+- correções médicas seguem o modelo append-only;
+- modo claro, escuro e automático foram implementados no frontend.
 
-- Projeto Hardhat 2 em `chain/`, CommonJS, Solidity `0.8.20`, rede local com chainId `31337`.
-- Há quatro contratos: `HealthRegistry`, `MedicalRecords`, `AccessGrants` e `AuditLog`.
-- Os testes em `chain/test/` cobrem os quatro contratos. Ainda falta validar o fluxo ponta a ponta da demo.
-- `chain/scripts/deploy.js` implanta os quatro contratos e exporta artefatos e endereços para `frontend/src/contracts/` e `backend/src/chain/`.
-- Ainda não há script `seed` para preparar João, Ana e o laboratório após o deploy.
+Estado atual da verificação:
+
+| Verificação | Resultado |
+|---|---|
+| Contratos Hardhat | 26 testes passando |
+| Backend Node Test | 39 testes passando |
+| Lint do frontend | Aprovado |
+| Build de produção do frontend | Aprovado |
+| Fluxo manual com MetaMask | Não concluído |
+| Script de dados da demonstração | Não implementado |
+
+O projeto está preparado para o MVP acadêmico, mas ainda exige o ensaio manual local completo e ajustes finais de documentação e apresentação.
+
+## Recursos implementados
+
+### Blockchain
+
+- `HealthRegistry`
+  - cadastro de paciente, médico e laboratório;
+  - médico e laboratório iniciam como pendentes;
+  - validação e suspensão pelo owner;
+  - chave pública X25519 registrada por identidade.
+- `MedicalRecords`
+  - criação de exames, diagnósticos e prescrições;
+  - laboratório limitado a exames;
+  - médico limitado por autorização WRITE;
+  - correção por novo registro;
+  - registro original preservado e marcado como substituído;
+  - nenhuma função de exclusão.
+- `AccessGrants`
+  - categorias por máscara;
+  - permissões READ e WRITE;
+  - validade limitada a 365 dias;
+  - escopo opcional por `recordIds`;
+  - revogação pelo paciente;
+  - validação usando o estado da blockchain.
+- `AuditLog`
+  - eventos para registro, correção, grant, revogação e leitura;
+  - somente os contratos autorizados podem registrar eventos;
+  - integração com logs de acesso da API.
+
+Os testes cobrem cadastro, duplicidade, autorização administrativa, revogação, expiração, escopo, permissões de escrita, correção append-only e proteção de escritores da auditoria.
 
 ### Backend
 
-- API Express em ESM, com SQLite (`better-sqlite3`), armazenamento local de blobs e ethers v6. Implementa login por assinatura (`/api/auth`), validação e cadastro (`/api/users`), listagem de profissionais pendentes (`/api/users/pending`) e upload/confirmação de documentos (`/api/documents`).
-- No upload, o backend confere o hash do blob cifrado, valida paciente e remetente na blockchain, e só confirma o documento depois de conferir o registro on-chain e guardar a chave embrulhada. Ainda não estão implementados os endpoints de leitura de documentos, grants ou auditoria.
-- Os testes usam `node:test` e cobrem cadastro, autenticação, sessões, administração, upload, confirmação e storage local, com dependências simuladas quando aplicável.
-- A sessão é um token aleatório armazenado em memória pela API; reiniciar o processo invalida as sessões. JWT está previsto para o Dia 4.
-- A API usa a porta `3001` por padrão, configurável com `PORT`. O CORS aceita apenas `FRONTEND_ORIGIN`, cujo padrão é `http://localhost:5173`.
-- SQLite e armazenamento em disco local são soluções provisórias para o MVP; devem poder ser substituídos antes de produção.
+- API Express em ESM.
+- ethers v6 para leitura da blockchain.
+- Login por nonce e assinatura da carteira.
+- JWT HS256 com validade de oito horas.
+- Lista em memória de sessões ativas para logout e invalidação no reinício da API.
+- Cadastro e validação administrativa.
+- Busca de médicos validados.
+- Upload de blobs cifrados como documentos pendentes.
+- Confirmação somente após conferir o registro on-chain.
+- Storage local substituível por interface.
+- SQLite provisório para usuários, nonces, documentos, chaves embrulhadas e logs de acesso.
+- Auditoria combinando eventos on-chain e tentativas de acesso da API.
+- CORS limitado à origem do frontend.
+
+A autenticação usa:
+
+- `HEALTHMAP_JWT_SECRET` opcional;
+- segredo aleatório por processo quando a variável não estiver configurada;
+- mínimo de 32 bytes quando a variável estiver configurada.
 
 ### Frontend
 
-- Aplicação React/Vite. Login por assinatura está integrado à API; o cadastro valida os dados pela API e registra a identidade no contrato `HealthRegistry`, derivando a chave pública X25519 no navegador.
-- A rota `/admin` permite ao deployer autenticar, consultar profissionais pendentes e validá-los no contrato.
-- O formulário de novo exame do laboratório já cifra o arquivo no navegador, envia o blob cifrado ao backend, registra hash e referência na blockchain e confirma o upload na API. Tipo, data e observações do exame também ficam no blob cifrado.
-- Os painéis e fluxos de histórico, compartilhamento, consulta/correção médica e auditoria ainda usam dados demonstrativos de `frontend/src/data/`; ainda não estão integrados à API ou aos contratos.
-- No cadastro, a chave pública de criptografia é X25519 e é derivada de uma assinatura da carteira; não é um hash do endereço.
-- As URLs da API usadas atualmente pelas telas de login/cadastro apontam para `http://localhost:3001`.
+- React 19 e Vite.
+- React Router.
+- MetaMask com ethers v6.
+- Proteção de rotas por perfil e status on-chain.
+- Login sem senha por assinatura.
+- Cadastro com derivação X25519 no navegador.
+- Painel administrativo.
+- Painel e upload do laboratório.
+- Busca real de médicos validados.
+- Criação e revogação de grants.
+- Compartilhamento das chaves embrulhadas para médicos.
+- Histórico real do paciente.
+- Auditoria real do paciente.
+- Consulta decifrada pelo médico.
+- Inserção de diagnósticos e prescrições.
+- Correção append-only pelo médico.
+- Tema claro, escuro e sistema.
 
-#### Derivação da chave no cadastro
+Os mocks clínicos foram removidos da pasta `frontend/src/data/`. As telas integradas ao backend agora usam contrato, API e storage.
 
-Ao registrar uma identidade on-chain, o frontend solicita uma assinatura `personal_sign` de uma mensagem fixa que contém `HealthMap v1`, o endereço em minúsculas e o `chainId`. A mensagem informa que a assinatura não custa gás, não autoriza transações e não deve ser assinada em outro site. A mesma carteira na mesma rede produz a mesma mensagem.
+## Criptografia
 
-A assinatura é convertida em uma chave privada de 32 bytes com HKDF-SHA256, usando o salt `healthmap-v1` e o info `healthmap/x25519/v1`; dela é gerada a chave pública X25519 enviada em `register(role, encPublicKey)`. A assinatura e a chave privada não são enviadas à API, persistidas nem registradas em logs. No cadastro, a chave privada é apagada da memória assim que a chave pública é preparada para a transação.
+A implementação usa envelope encryption:
 
-Essa assinatura é somente para derivação de chaves: não é a assinatura de login e não aprova uma transação. A derivação depende da carteira e da rede selecionadas; mudar qualquer uma delas resulta em outra chave.
+1. Uma DEK AES-256-GCM aleatória é criada para cada documento.
+2. O IV é aleatório e possui 12 bytes.
+3. O blob armazenado contém versão, IV, ciphertext e tag.
+4. Metadados clínicos são colocados no cabeçalho cifrado do blob.
+5. O hash armazenado on-chain é SHA-256 do blob cifrado completo.
+6. O par X25519 é derivado de uma assinatura específica no navegador.
+7. A DEK é embrulhada para o paciente no upload.
+8. O paciente desembrulha a DEK e reembrulha para o médico autorizado.
+9. O backend devolve o blob e a chave somente após validar o grant.
+10. O frontend verifica novamente o hash antes da decifragem.
+
+Detalhes, formato do blob e AAD estão em [docs/crypto.md](docs/crypto.md).
+
+## Arquitetura
+
+```text
+MetaMask / Browser
+  ├── React + Vite
+  ├── ethers v6
+  ├── Web Crypto AES-GCM
+  └── X25519 / HKDF
+        │
+        ├── transações on-chain ──────── Hardhat / contratos
+        │
+        └── API autenticada ───────────── Express
+                                           ├── SQLite provisório
+                                           ├── Storage local provisório
+                                           └── leitura da blockchain
+```
+
+## Principais rotas
+
+### Frontend
+
+| Perfil | Rota | Finalidade |
+|---|---|---|
+| Público | `/login` | Login por carteira |
+| Público | `/cadastro` | Cadastro por perfil |
+| Admin | `/admin` | Validar profissionais |
+| Laboratório | `/laboratorio` | Painel de documentos |
+| Laboratório | `/laboratorio/exames/novo` | Inserir exame |
+| Médico | `/medico` | Pacientes autorizados |
+| Médico | `/medico/pacientes/:patientId` | Histórico autorizado |
+| Médico | `/medico/pacientes/:patientId/registro/novo` | Novo diagnóstico ou prescrição |
+| Médico | `/medico/pacientes/:patientId/registro/:recordId/correcao` | Correção append-only |
+| Paciente | `/paciente` | Painel |
+| Paciente | `/paciente/historico` | Histórico |
+| Paciente | `/paciente/historico/:recordId` | Detalhe decifrado |
+| Paciente | `/paciente/autorizacoes` | Revogar ou consultar autorizações |
+| Paciente | `/paciente/compartilhar` | Conceder acesso |
+| Paciente | `/paciente/auditoria` | Auditoria |
+
+### API
+
+| Método | Rota | Finalidade |
+|---|---|---|
+| GET | `/api/health` | Estado da API |
+| POST | `/api/auth/nonce` | Criar nonce |
+| POST | `/api/auth/verify` | Verificar assinatura e emitir sessão/JWT |
+| GET | `/api/auth/me` | Obter perfil autenticado |
+| POST | `/api/auth/logout` | Encerrar sessão |
+| POST | `/api/users/validate` | Pré-validar cadastro |
+| POST | `/api/users` | Persistir dados cadastrais |
+| GET | `/api/users/search?q=` | Buscar médicos validados |
+| GET | `/api/users/pending` | Listar profissionais pendentes |
+| GET | `/api/users/:address` | Consultar perfil autorizado |
+| POST | `/api/documents` | Upload cifrado |
+| POST | `/api/documents/:id/confirm` | Confirmar documento |
+| GET | `/api/documents` | Listar documentos confirmados do laboratório |
+| GET | `/api/documents/:recordId/key` | Obter chave embrulhada |
+| GET | `/api/documents/:recordId/blob` | Obter blob cifrado |
+| POST | `/api/documents/:recordId/share` | Compartilhar chave embrulhada |
+| GET | `/api/audit/:patient` | Consultar auditoria |
+
+## Banco SQLite
+
+Tabelas em [backend/src/db/schema.sql](backend/src/db/schema.sql):
+
+- `users`
+- `nonces`
+- `documents`
+- `wrapped_keys`
+- `access_logs`
+
+O SQLite é provisório e não deve ser tratado como fonte da verdade das permissões. Permissões, status de identidade e registros médicos são lidos da blockchain.
+
+Nenhum dado clínico em claro é armazenado no SQLite. O banco guarda metadados técnicos, endereços, categoria, hash, referência de storage e chaves embrulhadas.
+
+## Estrutura
+
+```text
+chain/
+  contracts/
+  scripts/
+  test/
+backend/
+  src/
+    chain/
+    db/
+    storage/
+    app.js
+frontend/
+  src/
+    components/
+    contracts/
+    pages/
+    services/
+    styles/
+docs/
+```
 
 ## Requisitos
 
-- Node.js LTS e npm.
-- PowerShell no Windows (os comandos abaixo também podem ser adaptados para outros terminais).
+- Node.js LTS.
+- npm.
+- MetaMask.
+- PowerShell no Windows.
+- Hardhat 2.
+- Rede local `chainId 31337`.
 
 ## Instalação e execução local
 
-Execute os comandos da raiz do repositório.
-
-### 1. Instalar dependências e compilar
+### 1. Instalar dependências
 
 ```powershell
 npm run install:all
+```
+
+### 2. Compilar contratos
+
+```powershell
 npm run chain:compile
 ```
 
-### 2. Iniciar a blockchain e implantar contratos
+### 3. Iniciar o nó Hardhat
 
-Em um terminal, inicie o nó e mantenha-o aberto:
+Em um terminal:
 
 ```powershell
 npm run chain:node
 ```
 
-Em outro terminal, implante os contratos no nó local:
+### 4. Implantar contratos
+
+Em outro terminal:
 
 ```powershell
 npm run chain:deploy
 ```
 
-O deploy atualiza os artefatos e endereços em `frontend/src/contracts/` e `backend/src/chain/`. O estado local da blockchain é apagado quando o nó é reiniciado; implante os contratos novamente após reiniciar.
+O deploy atualiza:
 
-### 3. Iniciar a API e o frontend
+- `frontend/src/contracts/`
+- `backend/src/chain/`
 
-Em terminais separados, execute:
+Ao reiniciar o nó Hardhat, o estado da blockchain é perdido. Os contratos devem ser implantados novamente.
+
+### 5. Iniciar backend e frontend
 
 ```powershell
 npm run backend:dev
+npm run front:dev
 ```
 
-A API ficará em `http://localhost:3001` por padrão. Para configurar explicitamente a porta e a origem permitida pelo CORS no PowerShell:
+O atalho abaixo inicia nó, backend e frontend em paralelo, mas não executa deploy:
 
 ```powershell
+npm run dev
+```
+
+Portas padrão:
+
+| Serviço | Porta |
+|---|---:|
+| Hardhat | 8545 |
+| Backend | 3001 |
+| Frontend | 5173 |
+
+O backend aceita a origem configurada em `FRONTEND_ORIGIN`, cujo padrão é `http://localhost:5173`.
+
+Opcional no PowerShell:
+
+```powershell
+$env:HEALTHMAP_JWT_SECRET = "substitua-por-uma-chave-de-pelo-menos-32-bytes"
 $env:PORT = "3001"
 $env:FRONTEND_ORIGIN = "http://localhost:5173"
 npm run backend:dev
 ```
 
-O padrão de `FRONTEND_ORIGIN` já é `http://localhost:5173`. Inicie o frontend em outro terminal:
+## Scripts
 
-```powershell
-npm run front:dev
-```
-
-`npm run dev` é um atalho que inicia nó Hardhat, backend e frontend em paralelo; ele **não** implanta os contratos. Para usar o fluxo integrado, siga a ordem acima com o nó já iniciado e os contratos implantados antes de iniciar os serviços da aplicação.
-
-## Scripts da raiz
-
-| Comando | Ação |
+| Comando | Finalidade |
 |---|---|
-| `npm run install:all` | Instala dependências de chain, backend e frontend |
-| `npm run dev` | Inicia chain node, backend e frontend em paralelo; não executa deploy |
-| `npm run backend:dev` / `npm run backend:start` | Inicia a API em modo de desenvolvimento / produção |
-| `npm run chain:compile` | Compila os contratos |
-| `npm run chain:node` | Inicia o nó local Hardhat |
+| `npm run install:all` | Instala dependências das três camadas |
+| `npm run dev` | Inicia nó, backend e frontend |
+| `npm run chain:compile` | Compila contratos |
+| `npm run chain:node` | Inicia o nó local |
 | `npm run chain:deploy` | Implanta contratos e exporta artefatos |
-| `npm run chain:test` | Executa os testes de contrato |
-| `npm run front:dev` | Inicia o frontend Vite |
-| `npm run front:lint` | Executa o lint do frontend |
-| `npm run front:build` | Gera o build do frontend |
-| `npm test` | Executa testes da chain e backend, lint e build do frontend |
+| `npm run chain:test` | Executa testes Solidity |
+| `npm run backend:test` | Executa testes da API |
+| `npm run front:lint` | Executa lint |
+| `npm run front:build` | Gera build do frontend |
+| `npm test` | Executa todas as verificações disponíveis |
 
-Para validar as camadas separadamente:
+## Validação
+
+Comandos individuais:
 
 ```powershell
 npm run chain:test
-npm --prefix backend test
+npm run backend:test
 npm run front:lint
 npm run front:build
 ```
 
-O SQLite e a sessão em memória são provisórios. A sessão atual não sobrevive ao reinício da API; o JWT está previsto para o Dia 4.
+Resultados da última verificação:
 
-## Próximos passos previstos no cronograma
+- `chain`: 26 testes aprovados;
+- `backend`: 39 testes aprovados;
+- `frontend`: lint aprovado;
+- `frontend`: build aprovado;
+- build informa apenas um aviso de tamanho do bundle principal.
 
-1. **Dia 4 — API e autorização:** implementar JWT e validação de leitura consultando os grants na blockchain (permissões, categoria, escopo, expiração e revogação); adicionar endpoints de leitura de blob/chave e de compartilhamento; integrar autorização do paciente e consulta, escrita e correção de registros pelo médico.
-2. **Dia 5 — Auditoria e fluxo ponta a ponta:** integrar histórico, revogação e auditoria às fontes reais; registrar e exibir acessos; criar os dados de demonstração e executar o roteiro completo com João, Ana e o laboratório, incluindo correção append-only.
-3. **Dia 6 — Segurança, documentação e demo:** revisar o checklist de segurança, documentar as limitações do MVP e os componentes provisórios, concluir ajustes de interface e preparar/ensaiar a demonstração.
+## Andamento por Dia
+
+### Dia 1 — estrutura e protótipo
+
+Concluído:
+
+- ambiente Hardhat;
+- rede local;
+- estrutura dos contratos;
+- protótipo React;
+- deploy e exportação de artefatos.
+
+### Dia 2 — cadastro e registro
+
+Concluído:
+
+- `HealthRegistry`;
+- `MedicalRecords`;
+- login por assinatura;
+- cadastro por perfil;
+- derivação X25519;
+- administração inicial;
+- persistência cadastral no SQLite.
+
+### Dia 3 — acesso e upload
+
+Concluído:
+
+- `AccessGrants`;
+- upload cifrado;
+- storage local;
+- confirmação on-chain;
+- painel real do laboratório;
+- listagem de documentos confirmados;
+- embrulhamento inicial da DEK;
+- permissões WRITE do médico.
+
+### Dia 4 — API e autorização
+
+Concluído:
+
+- JWT HS256;
+- nonce e sessão;
+- busca de médicos;
+- criação e revogação de grants;
+- escopo por documento;
+- leitura protegida por grant;
+- compartilhamento de chaves;
+- escrita médica;
+- correção append-only pela interface;
+- validação por categoria, prazo e revogação.
+
+### Dia 5 — auditoria e fluxo ponta a ponta
+
+Concluído parcialmente:
+
+- `AuditLog`;
+- `access_logs`;
+- endpoint de auditoria;
+- interface real de auditoria;
+- histórico real do paciente;
+- painel real do laboratório;
+- detalhe decifrado do registro;
+- revogação pela interface;
+- fluxo médico integrado.
+
+Ainda pendente:
+
+- script de seed;
+- ensaio manual ponta a ponta;
+- demonstração com identidades João, Ana e laboratório;
+- teste Playwright/Cypress;
+- ensaio da revogação seguida de acesso negado.
+
+### Dia 6 — segurança e demo
+
+Em andamento:
+
+- modo claro/escuro;
+- validações de segurança;
+- documentação técnica;
+- revisão final de interface;
+- preparação da apresentação.
+
+Ainda pendente:
+
+- documentação formal das limitações;
+- roteiro final da demo;
+- ensaio completo;
+- exportação da auditoria;
+- revisão final de LGPD e segurança;
+- validação manual das contas MetaMask.
+
+## Pendências técnicas
+
+- Criar `chain/scripts/seed.js` com os personagens da demo.
+- Criar e ensaiar o fluxo completo João–laboratório–Ana.
+- Implementar exportação real da auditoria.
+- Executar teste de interface ponta a ponta.
+- Atualizar a documentação técnica com o fluxo final.
+- Avaliar IPFS como adaptador opcional; a implementação atual é disco local.
+- Preparar substituição futura de SQLite e storage em disco.
+
+## Limitações provisórias
+
+- SQLite e armazenamento em disco local são provisórios.
+- A lista de sessões JWT em memória é provisória.
+- Reiniciar o backend invalida todas as sessões ativas.
+- Reiniciar o nó Hardhat perde contratos e dados da chain.
+- O segredo JWT aleatório é regenerado ao reiniciar sem `HEALTHMAP_JWT_SECRET`.
+- Não existe recuperação da chave privada de criptografia.
+- Perder a carteira significa perder acesso aos documentos cifrados.
+- Revogar um grant não remove conteúdo já baixado e decifrado.
+- Documentos novos exigem novo compartilhamento de chave.
+- Remover o blob off-chain não apaga o registro ou hash on-chain.
+- Dados on-chain são legíveis por nós da rede, apesar de não conterem PII ou texto clínico.
+- A validação administrativa de CRM e CNPJ é simulada.
+- No MVP não há Sepolia, IPFS padrão, recuperação de chave, indexador externo ou escalabilidade.
+
+## Segurança
+
+- Nenhum dado pessoal ou clínico em claro é salvo on-chain.
+- Hash de CPF não é usado.
+- Private keys e DEKs não são persistidas.
+- Assinatura de derivação é separada da assinatura de login.
+- Não é usado `tx.origin`.
+- Escritas seguem `msg.sender` e validações de papel/status.
+- Backups, logs e banco não devem conter texto clínico em claro.
+- Segredos, SQLite e blobs locais devem permanecer fora do Git.

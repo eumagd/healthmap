@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import PhysicianLayout from '../components/PhysicianLayout.jsx'
+import { getStoredSession } from '../services/auth.js'
 import {
   decryptPhysicianRecord,
+  hasPhysicianReadAccess,
   loadPhysicianWorkspace,
 } from '../services/physicianRecords.js'
 import matchesSearch from '../utils/matchesSearch.js'
@@ -46,6 +48,7 @@ function PhysicianPatientHistoryPage() {
   const [patient, setPatient] = useState(null)
   const [isLoading, setIsLoading] = useState(true)
   const [pageError, setPageError] = useState('')
+  const doctorAddress = getStoredSession()?.address?.toLowerCase()
 
   useEffect(() => {
     if (!openedDocument) return undefined
@@ -84,6 +87,63 @@ function PhysicianPatientHistoryPage() {
     }
   }, [patientId])
 
+  useEffect(() => {
+    if (!patient) return undefined
+    let isCurrent = true
+    async function refreshAccess() {
+      try {
+        const patients = await loadPhysicianWorkspace(patientId)
+        if (isCurrent) {
+          setPageError('')
+          setPatient(patients[0] || null)
+        }
+      } catch (error) {
+        if (!isCurrent) return
+        setOpenedDocument(null)
+        setPageError(error.message || 'Não foi possível revalidar o acesso.')
+      }
+    }
+
+    const interval = window.setInterval(refreshAccess, 5000)
+    window.addEventListener('focus', refreshAccess)
+    return () => {
+      isCurrent = false
+      window.clearInterval(interval)
+      window.removeEventListener('focus', refreshAccess)
+    }
+  }, [patient, patientId])
+
+  useEffect(() => {
+    if (!openedDocument || !patient) return undefined
+    let isCurrent = true
+    async function revalidateOpenedDocument() {
+      try {
+        const hasAccess = await hasPhysicianReadAccess({
+          patientAddress: patient.address,
+          recordId: openedDocument.recordId,
+        })
+        if (!hasAccess && isCurrent) {
+          setOpenedDocument(null)
+          setDocumentError(
+            'A autorização foi revogada ou expirou. O documento foi fechado.',
+          )
+        }
+      } catch (error) {
+        if (!isCurrent) return
+        setOpenedDocument(null)
+        setDocumentError(
+          error.message || 'Não foi possível revalidar a autorização; o documento foi fechado.',
+        )
+      }
+    }
+
+    const interval = window.setInterval(revalidateOpenedDocument, 1000)
+    return () => {
+      isCurrent = false
+      window.clearInterval(interval)
+    }
+  }, [openedDocument, patient])
+
   const authorizedRecords = patient?.records || []
   const visibleRecords = authorizedRecords.filter((record) =>
     matchesSearch(
@@ -118,6 +178,7 @@ function PhysicianPatientHistoryPage() {
         )
       }
       setOpenedDocument({
+        recordId: record.id,
         title:
           typeof decrypted.header.title === 'string' && decrypted.header.title.trim()
             ? decrypted.header.title
@@ -233,7 +294,7 @@ function PhysicianPatientHistoryPage() {
                       <strong>{record.description}</strong>
                     </td>
                     <td>{record.author}</td>
-                    <td>
+                    <td className="physician-record-actions">
                       <button
                         className="physician-view-record"
                         disabled={Boolean(openingRecordId)}
@@ -244,6 +305,17 @@ function PhysicianPatientHistoryPage() {
                           ? 'Descriptografando…'
                           : 'Abrir documento'}
                       </button>
+                      {record.author.toLowerCase() === doctorAddress &&
+                        [1, 2].includes(record.category) &&
+                        !record.superseded &&
+                        patient.canWriteCategories.includes(record.category) && (
+                          <Link
+                            className="physician-edit-record"
+                            to={`/medico/pacientes/${patient.address}/registro/${record.id}/correcao`}
+                          >
+                            Corrigir
+                          </Link>
+                        )}
                     </td>
                   </tr>
                 ))}
