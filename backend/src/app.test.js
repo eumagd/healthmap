@@ -1313,6 +1313,50 @@ test('leituras negadas registram os motivos de concessao, compartilhamento e has
   }
 })
 
+test('revogacao bloqueia leituras posteriores de chave e blob', async () => {
+  const fixture = await createDocumentFixture()
+  try {
+    const uploaded = await confirmSampleDocument(fixture)
+    const doctorToken = await fixture.login('doctor')
+    const headers = { Authorization: `Bearer ${doctorToken}` }
+    addDoctorGrant(fixture, 26)
+    shareDoctorKey(fixture, uploaded.id, 26)
+
+    assert.equal(
+      (await fetch(`${fixture.baseUrl}/api/documents/42/key`, { headers })).status,
+      200,
+    )
+    assert.equal(
+      (await fetch(`${fixture.baseUrl}/api/documents/42/blob`, { headers })).status,
+      200,
+    )
+
+    fixture.grants.get('26').revoked = true
+
+    const keyResponse = await fetch(`${fixture.baseUrl}/api/documents/42/key`, { headers })
+    assert.equal(keyResponse.status, 403)
+    assert.equal((await keyResponse.text()).includes('wrappedKey'), false)
+
+    const blobResponse = await fetch(`${fixture.baseUrl}/api/documents/42/blob`, { headers })
+    assert.equal(blobResponse.status, 403)
+    assert.equal(blobResponse.headers.get('content-type')?.includes('application/octet-stream'), false)
+
+    const rows = fixture.db.prepare(`
+      SELECT grant_id, allowed, reason
+      FROM access_logs
+      ORDER BY id
+    `).all()
+    assert.deepEqual(rows, [
+      { grant_id: '26', allowed: 1, reason: null },
+      { grant_id: '26', allowed: 1, reason: null },
+      { grant_id: '26', allowed: 0, reason: 'revoked' },
+      { grant_id: '26', allowed: 0, reason: 'revoked' },
+    ])
+  } finally {
+    await fixture.close()
+  }
+})
+
 test('falha ao gravar auditoria impede leituras e retorna erro explicito', async () => {
   const fixture = await createDocumentFixture({ failAccessLog: true })
   try {
