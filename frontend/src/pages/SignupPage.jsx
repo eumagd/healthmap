@@ -245,10 +245,32 @@ function SignupPage() {
         chainPublicKey?.fill(0)
       }
 
+      const nonceResponse = await fetch('http://localhost:3001/api/users/nonce', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          address: cadastroPayload.address,
+          role: cadastroPayload.role,
+        }),
+      })
+      const nonceData = await nonceResponse.json()
+      if (!nonceResponse.ok) {
+        const error = new Error(
+          nonceData.error || 'Não foi possível iniciar a assinatura do cadastro.',
+        )
+        error.code = 'API_ERROR'
+        throw error
+      }
+
+      const registrationSignature = await signer.signMessage(nonceData.message)
       const response = await fetch('http://localhost:3001/api/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(cadastroPayload),
+        body: JSON.stringify({
+          ...cadastroPayload,
+          nonce: nonceData.nonce,
+          signature: registrationSignature,
+        }),
       })
 
       const result = await response.json()
@@ -272,7 +294,7 @@ function SignupPage() {
         setMessage('Conecte sua carteira à rede local Hardhat (chainId 31337).')
       } else if (isUserRejection(error)) {
         if (stage === 'signature') {
-          setMessage('Você recusou a assinatura da derivação de chaves.')
+          setMessage('Você recusou uma assinatura necessária ao cadastro.')
         } else if (stage === 'transaction') {
           setMessage('Você recusou a transação de cadastro.')
         } else {

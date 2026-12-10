@@ -18,6 +18,14 @@ const roleMap = {
   lab: 3,
 }
 
+function createLoginMessage(address, nonce, expiresAt) {
+  return `HealthMap login\nEndereco: ${address}\nNonce: ${nonce}\nExpira em: ${expiresAt}`
+}
+
+function createRegistrationMessage(address, role, nonce, expiresAt) {
+  return `HealthMap profile registration\nEndereco: ${address}\nPerfil: ${role}\nNonce: ${nonce}\nExpira em: ${expiresAt}`
+}
+
 const categoryMap = {
   exam: 0n,
   diagnosis: 1n,
@@ -249,11 +257,14 @@ export function createApp({
     )
   }
 
-  function logDeniedAccess(details) {
+  function logDeniedAccess(details, res) {
     try {
       logAccess({ ...details, allowed: false })
-    } catch {
-      // Negation remains effective even if the audit database is unavailable.
+      return true
+    } catch (error) {
+      console.error('Não foi possível registrar a tentativa de acesso negada.', error)
+      res.status(500).json({ error: 'Não foi possível registrar a tentativa de acesso ao documento.' })
+      return false
     }
   }
 
@@ -261,7 +272,8 @@ export function createApp({
     try {
       logAccess({ ...details, allowed: true, reason: null })
       return true
-    } catch {
+    } catch (error) {
+      console.error('Não foi possível registrar o acesso permitido ao documento.', error)
       res.status(500).json({ error: 'Não foi possível registrar o acesso ao documento.' })
       return false
     }
@@ -299,8 +311,7 @@ export function createApp({
 
     const nonce = crypto.randomBytes(32).toString('hex')
     const expiresAt = Math.floor(now() / 1000) + nonceTtlSeconds
-    const message =
-      `HealthMap login\nEndereco: ${address}\nNonce: ${nonce}\nExpira em: ${expiresAt}`
+    const message = createLoginMessage(address, nonce, expiresAt)
 
     db.prepare('DELETE FROM nonces WHERE expires_at <= ? OR used_at IS NOT NULL')
       .run(Math.floor(now() / 1000))
@@ -342,7 +353,12 @@ export function createApp({
       !nonceRow ||
       nonceRow.address !== address ||
       nonceRow.used_at !== null ||
-      nonceRow.expires_at <= Math.floor(now() / 1000)
+      nonceRow.expires_at <= Math.floor(now() / 1000) ||
+      nonceRow.message !== createLoginMessage(
+        address,
+        nonceRow.nonce,
+        nonceRow.expires_at,
+      )
     ) {
       res.status(401).json({ error: 'Nonce inválido, expirado ou já utilizado.' })
       return
@@ -826,15 +842,13 @@ export function createApp({
       WHERE record_id = ? AND status = 'confirmed'
     `).get(BigInt(recordId).toString())
     if (!document) {
-      if (req && patient && req.auth.address !== patient) {
-        logDeniedAccess({
+      if (req && patient && !logDeniedAccess({
           patient,
           actor: req.auth.address,
           recordId,
           grantId: null,
-          reason: 'hash_mismatch',
-        })
-      }
+          reason: 'not_confirmed',
+        }, res)) return null
       res.status(404).json({
         code: 'DOCUMENT_NOT_FOUND',
         error: 'Documento confirmado não encontrado.',
@@ -849,15 +863,13 @@ export function createApp({
       String(record.contentHash).toLowerCase() !== document.content_hash ||
       String(record.storageRef) !== document.storage_ref
     ) {
-      if (req && patient && req.auth.address !== patient) {
-        logDeniedAccess({
+      if (req && patient && !logDeniedAccess({
           patient,
           actor: req.auth.address,
           recordId,
           grantId: null,
           reason: 'hash_mismatch',
-        })
-      }
+        }, res)) return null
       res.status(409).json({ error: 'O documento não corresponde ao registro da blockchain.' })
       return null
     }
@@ -865,17 +877,38 @@ export function createApp({
     return { document, record }
   }
 
-  async function validatePatientDocumentOwner(address, document, res) {
+  async function validatePatientDocumentOwner(address, document, res, auditRead = false) {
     if (address !== document.patient) {
+      if (auditRead && !logDeniedAccess({
+        patient: document.patient,
+        actor: address,
+        recordId: document.record_id,
+        grantId: null,
+        reason: 'not_owner',
+      }, res)) return false
       res.status(403).json({ error: 'Somente o paciente pode acessar a chave original.' })
       return false
     }
     const result = await getIdentity(address)
     if (result.error) {
+      if (auditRead && !logDeniedAccess({
+        patient: document.patient,
+        actor: address,
+        recordId: document.record_id,
+        grantId: null,
+        reason: 'identity_error',
+      }, res)) return false
       res.status(result.status).json({ error: result.error })
       return false
     }
     if (!isValidatedIdentity(result.identity, 'patient')) {
+      if (auditRead && !logDeniedAccess({
+        patient: document.patient,
+        actor: address,
+        recordId: document.record_id,
+        grantId: null,
+        reason: 'identity_unvalidated',
+      }, res)) return false
       res.status(403).json({ error: 'A identidade do paciente não está validada.' })
       return false
     }
@@ -1026,33 +1059,30 @@ export function createApp({
         req.auth.address,
         document,
         res,
+        true,
       )
       return isOwner ? { recipient: req.auth.address, grantId: null } : null
     }
     if (req.auth.role !== 'doctor') {
-      if (req.auth.address !== document.patient) {
-        logDeniedAccess({
-          patient: document.patient,
-          actor: req.auth.address,
-          recordId: document.record_id,
-          grantId: null,
-          reason: 'no_grant',
-        })
-      }
+      if (!logDeniedAccess({
+        patient: document.patient,
+        actor: req.auth.address,
+        recordId: document.record_id,
+        grantId: null,
+        reason: 'no_grant',
+      }, res)) return null
       res.status(403).json({ error: 'Perfil sem permissão para acessar documentos.' })
       return null
     }
 
     if (req.query.grantId !== undefined && !isUint256Id(req.query.grantId)) {
-      if (req.auth.address !== document.patient) {
-        logDeniedAccess({
-          patient: document.patient,
-          actor: req.auth.address,
-          recordId: document.record_id,
-          grantId: null,
-          reason: 'no_grant',
-        })
-      }
+      if (!logDeniedAccess({
+        patient: document.patient,
+        actor: req.auth.address,
+        recordId: document.record_id,
+        grantId: null,
+        reason: 'invalid_grant_id',
+      }, res)) return null
       res.status(400).json({ error: 'Identificador da autorização inválido.' })
       return null
     }
@@ -1063,17 +1093,24 @@ export function createApp({
       req.query.grantId ?? null,
     )
     if (authorization.error) {
+      if (!logDeniedAccess({
+        patient: document.patient,
+        actor: req.auth.address,
+        recordId: document.record_id,
+        grantId: req.query.grantId ?? null,
+        reason: 'authorization_error',
+      }, res)) return null
       res.status(authorization.status).json({ error: authorization.error })
       return null
     }
     if (authorization.denial) {
-      logDeniedAccess({
+      if (!logDeniedAccess({
         patient: document.patient,
         actor: req.auth.address,
         recordId: document.record_id,
         grantId: authorization.grantId,
         reason: authorization.denial,
-      })
+      }, res)) return null
       res.status(403).json({ error: 'Não há permissão de leitura ativa para este registro.' })
       return null
     }
@@ -1103,15 +1140,13 @@ export function createApp({
         WHERE document_id = ? AND recipient = ?
       `).get(loaded.document.id, access.recipient)
       if (!key) {
-        if (req.auth.address !== loaded.document.patient) {
-          logDeniedAccess({
-            patient: loaded.document.patient,
-            actor: req.auth.address,
-            recordId: loaded.document.record_id,
-            grantId: access.grantId,
-            reason: 'not_shared',
-          })
-        }
+        if (!logDeniedAccess({
+          patient: loaded.document.patient,
+          actor: req.auth.address,
+          recordId: loaded.document.record_id,
+          grantId: access.grantId,
+          reason: 'not_shared',
+        }, res)) return
         res.status(404).json({
           code: 'DOCUMENT_KEY_NOT_SHARED',
           error: 'A chave deste documento ainda não foi compartilhada com esta carteira.',
@@ -1119,15 +1154,12 @@ export function createApp({
         return
       }
 
-      if (
-        req.auth.address !== loaded.document.patient &&
-        !logAllowedAccess({
-          patient: loaded.document.patient,
-          actor: req.auth.address,
-          recordId: loaded.document.record_id,
-          grantId: access.grantId,
-        }, res)
-      ) return
+      if (!logAllowedAccess({
+        patient: loaded.document.patient,
+        actor: req.auth.address,
+        recordId: loaded.document.record_id,
+        grantId: access.grantId,
+      }, res)) return
 
       res.setHeader('Cache-Control', 'no-store')
       res.json({
@@ -1164,15 +1196,13 @@ export function createApp({
         WHERE document_id = ? AND recipient = ?
       `).get(loaded.document.id, access.recipient)
       if (!hasWrappedKey) {
-        if (req.auth.address !== loaded.document.patient) {
-          logDeniedAccess({
-            patient: loaded.document.patient,
-            actor: req.auth.address,
-            recordId: loaded.document.record_id,
-            grantId: access.grantId,
-            reason: 'not_shared',
-          })
-        }
+        if (!logDeniedAccess({
+          patient: loaded.document.patient,
+          actor: req.auth.address,
+          recordId: loaded.document.record_id,
+          grantId: access.grantId,
+          reason: 'not_shared',
+        }, res)) return
         res.status(404).json({
           code: 'DOCUMENT_KEY_NOT_SHARED',
           error: 'A chave deste documento ainda não foi compartilhada com esta carteira.',
@@ -1184,28 +1214,24 @@ export function createApp({
       try {
         blob = await storage.get(loaded.document.storage_ref)
       } catch {
-        if (req.auth.address !== loaded.document.patient) {
-          logDeniedAccess({
-            patient: loaded.document.patient,
-            actor: req.auth.address,
-            recordId: loaded.document.record_id,
-            grantId: access.grantId,
-            reason: 'storage_error',
-          })
-        }
+        if (!logDeniedAccess({
+          patient: loaded.document.patient,
+          actor: req.auth.address,
+          recordId: loaded.document.record_id,
+          grantId: access.grantId,
+          reason: 'storage_error',
+        }, res)) return
         res.status(500).json({ error: 'Não foi possível recuperar o documento cifrado.' })
         return
       }
       if (!Buffer.isBuffer(blob)) {
-        if (req.auth.address !== loaded.document.patient) {
-          logDeniedAccess({
-            patient: loaded.document.patient,
-            actor: req.auth.address,
-            recordId: loaded.document.record_id,
-            grantId: access.grantId,
-            reason: 'storage_missing',
-          })
-        }
+        if (!logDeniedAccess({
+          patient: loaded.document.patient,
+          actor: req.auth.address,
+          recordId: loaded.document.record_id,
+          grantId: access.grantId,
+          reason: 'storage_missing',
+        }, res)) return
         res.status(404).json({ error: 'O arquivo cifrado não foi encontrado.' })
         return
       }
@@ -1213,28 +1239,23 @@ export function createApp({
         `0x${crypto.createHash('sha256').update(blob).digest('hex')}` !==
         loaded.document.content_hash.toLowerCase()
       ) {
-        if (req.auth.address !== loaded.document.patient) {
-          logDeniedAccess({
-            patient: loaded.document.patient,
-            actor: req.auth.address,
-            recordId: loaded.document.record_id,
-            grantId: access.grantId,
-            reason: 'hash_mismatch',
-          })
-        }
-        res.status(409).json({ error: 'O hash do documento não corresponde ao conteúdo armazenado.' })
-        return
-      }
-
-      if (
-        req.auth.address !== loaded.document.patient &&
-        !logAllowedAccess({
+        if (!logDeniedAccess({
           patient: loaded.document.patient,
           actor: req.auth.address,
           recordId: loaded.document.record_id,
           grantId: access.grantId,
-        }, res)
-      ) return
+          reason: 'hash_mismatch',
+        }, res)) return
+        res.status(409).json({ error: 'O hash do documento não corresponde ao conteúdo armazenado.' })
+        return
+      }
+
+      if (!logAllowedAccess({
+        patient: loaded.document.patient,
+        actor: req.auth.address,
+        recordId: loaded.document.record_id,
+        grantId: access.grantId,
+      }, res)) return
 
       res.setHeader('Cache-Control', 'no-store')
       res.setHeader('Content-Type', 'application/octet-stream')
@@ -1349,7 +1370,7 @@ export function createApp({
   )
 
   function parseUserPayload(req, res) {
-    const { address, role, name, email, document, crm, specialty } = req.body
+    const { address, role, name, email, document, crm, specialty } = req.body || {}
 
     if (!registry) {
       res.status(503).json({ error: 'A blockchain local não está configurada.' })
@@ -1364,7 +1385,7 @@ export function createApp({
       return null
     }
 
-    if (!roleMap[role]) {
+    if (!Object.hasOwn(roleMap, role)) {
       res.status(400).json({ error: 'Perfil inválido.' })
       return null
     }
@@ -1462,9 +1483,69 @@ export function createApp({
     },
   )
 
+  app.post('/api/users/nonce', (req, res) => {
+    const address = normalizeAddress(req.body?.address)
+    const role = req.body?.role
+    if (!address || !Object.hasOwn(roleMap, role)) {
+      res.status(400).json({ error: 'Carteira ou perfil inválido.' })
+      return
+    }
+
+    const nonce = crypto.randomBytes(32).toString('hex')
+    const expiresAt = Math.floor(now() / 1000) + nonceTtlSeconds
+    const message = createRegistrationMessage(address, role, nonce, expiresAt)
+
+    db.prepare('DELETE FROM nonces WHERE expires_at <= ? OR used_at IS NOT NULL')
+      .run(Math.floor(now() / 1000))
+    db.prepare(`
+      INSERT INTO nonces (nonce, address, message, expires_at)
+      VALUES (?, ?, ?, ?)
+    `).run(nonce, address, message, expiresAt)
+
+    res.json({ nonce, message, expiresAt })
+  })
+
   app.post('/api/users', async (req, res) => {
     const payload = parseUserPayload(req, res)
     if (!payload) return
+
+    const nonce = typeof req.body?.nonce === 'string' ? req.body.nonce : ''
+    const signature = typeof req.body?.signature === 'string' ? req.body.signature : ''
+    if (!nonce || !signature) {
+      res.status(401).json({ error: 'Assinatura da carteira necessária para o cadastro.' })
+      return
+    }
+
+    const nonceRow = db.prepare(`
+      SELECT nonce, address, message, expires_at, used_at
+      FROM nonces
+      WHERE nonce = ?
+    `).get(nonce)
+    if (
+      !nonceRow ||
+      nonceRow.address !== payload.address ||
+      nonceRow.used_at !== null ||
+      nonceRow.expires_at <= Math.floor(now() / 1000) ||
+      nonceRow.message !== createRegistrationMessage(
+        payload.address,
+        payload.role,
+        nonceRow.nonce,
+        nonceRow.expires_at,
+      )
+    ) {
+      res.status(401).json({ error: 'Nonce de cadastro inválido, expirado ou já utilizado.' })
+      return
+    }
+
+    try {
+      if (verifyMessage(nonceRow.message, signature).toLowerCase() !== payload.address) {
+        res.status(401).json({ error: 'A assinatura não pertence à carteira informada.' })
+        return
+      }
+    } catch {
+      res.status(401).json({ error: 'Assinatura da carteira inválida.' })
+      return
+    }
 
     const existingUser = db.prepare(`
       SELECT address, role
@@ -1480,37 +1561,56 @@ export function createApp({
       return
     }
 
+    let identity
     try {
-      const identity = await registry.getIdentity(payload.address)
-      if (identity.registeredAt === 0n) {
-        res.status(400).json({ error: 'A identidade ainda não foi criada na blockchain.' })
-        return
-      }
-      if (identity.status === 3n) {
-        res.status(403).json({ error: 'A identidade desta carteira está suspensa.' })
-        return
-      }
-      if (identity.role !== BigInt(roleMap[payload.role])) {
-        res.status(409).json({ error: 'O perfil da carteira não corresponde ao cadastro.' })
-        return
-      }
+      identity = await registry.getIdentity(payload.address)
+    } catch {
+      res.status(502).json({ error: 'Não foi possível validar ou cadastrar a identidade.' })
+      return
+    }
+    if (identity.registeredAt === 0n) {
+      res.status(400).json({ error: 'A identidade ainda não foi criada na blockchain.' })
+      return
+    }
+    if (identity.status === 3n) {
+      res.status(403).json({ error: 'A identidade desta carteira está suspensa.' })
+      return
+    }
+    if (identity.role !== BigInt(roleMap[payload.role])) {
+      res.status(409).json({ error: 'O perfil da carteira não corresponde ao cadastro.' })
+      return
+    }
 
-      const insert = db.prepare(`
-        INSERT INTO users (
-          address, role, name, email, cpf, cnpj, crm, specialty
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `)
+    try {
+      const registration = db.transaction(() => {
+        const nowSeconds = Math.floor(now() / 1000)
+        const consumed = db.prepare(`
+          UPDATE nonces
+          SET used_at = ?
+          WHERE nonce = ? AND address = ? AND used_at IS NULL AND expires_at > ?
+        `).run(nowSeconds, nonce, payload.address, nowSeconds)
+        if (consumed.changes !== 1) return false
 
-      insert.run(
-        payload.address,
-        payload.role,
-        payload.name,
-        payload.email,
-        payload.cpf,
-        payload.cnpj,
-        payload.crm,
-        payload.specialty,
-      )
+        db.prepare(`
+          INSERT INTO users (
+            address, role, name, email, cpf, cnpj, crm, specialty
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        `).run(
+          payload.address,
+          payload.role,
+          payload.name,
+          payload.email,
+          payload.cpf,
+          payload.cnpj,
+          payload.crm,
+          payload.specialty,
+        )
+        return true
+      })
+      if (!registration()) {
+        res.status(401).json({ error: 'Nonce de cadastro inválido, expirado ou já utilizado.' })
+        return
+      }
     } catch (error) {
       if (error?.code === 'SQLITE_CONSTRAINT_UNIQUE' || error?.code === 'SQLITE_CONSTRAINT_PRIMARYKEY') {
         res.status(409).json({ error: 'Usuário ou documento já cadastrado.' })
@@ -1702,7 +1802,6 @@ export function createApp({
         'RecordCorrected',
         'AccessGranted',
         'AccessRevoked',
-        'RecordAccessed',
       ]
       chainRows = events.map((event) => {
         const action = actionNames[Number(event.args.action)]

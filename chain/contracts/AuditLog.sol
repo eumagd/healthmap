@@ -2,7 +2,7 @@
 pragma solidity ^0.8.20;
 
 contract AuditLog {
-    enum Action { RecordAdded, RecordCorrected, AccessGranted, AccessRevoked, RecordAccessed }
+    enum Action { RecordAdded, RecordCorrected, AccessGranted, AccessRevoked }
 
     address public immutable owner;
     mapping(address => bool) public isWriter;
