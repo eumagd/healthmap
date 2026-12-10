@@ -4,7 +4,7 @@ HealthMap é uma dApp acadêmica da disciplina Blockchain e Web 3.0 da UFAL para
 
 ## Estado atual
 
-O projeto possui uma implementação ponta a ponta em desenvolvimento nas três camadas:
+O projeto possui uma implementação ponta a ponta nas três camadas:
 
 - os contratos foram implantados e testados;
 - login, cadastro, administração e autorização funcionam com MetaMask;
@@ -19,12 +19,12 @@ Estado atual da verificação:
 
 | Verificação | Resultado |
 |---|---|
-| Contratos Hardhat | 26 testes passando |
-| Backend Node Test | 39 testes passando |
+| Contratos Hardhat | 27 testes aprovados |
+| Backend Node Test | 39 testes aprovados |
 | Lint do frontend | Aprovado |
 | Build de produção do frontend | Aprovado |
 | Fluxo manual com MetaMask | Não concluído |
-| Script de dados da demonstração | Não implementado |
+| Script de dados da demonstração | Implementado para as identidades on-chain |
 
 O projeto está preparado para o MVP acadêmico, mas ainda exige o ensaio manual local completo e ajustes finais de documentação e apresentação.
 
@@ -95,6 +95,7 @@ A autenticação usa:
 - Compartilhamento das chaves embrulhadas para médicos.
 - Histórico real do paciente.
 - Auditoria real do paciente.
+- Exportação da auditoria em CSV.
 - Consulta decifrada pelo médico.
 - Inserção de diagnósticos e prescrições.
 - Correção append-only pelo médico.
@@ -173,11 +174,11 @@ MetaMask / Browser
 | GET | `/api/users/pending` | Listar profissionais pendentes |
 | GET | `/api/users/:address` | Consultar perfil autorizado |
 | POST | `/api/documents` | Upload cifrado |
-| POST | `/api/documents/:id/confirm` | Confirmar documento |
+| POST | `/api/documents/:id/confirm` | Confirmar documento com `recordId` e chave embrulhada |
 | GET | `/api/documents` | Listar documentos confirmados do laboratório |
 | GET | `/api/documents/:recordId/key` | Obter chave embrulhada |
 | GET | `/api/documents/:recordId/blob` | Obter blob cifrado |
-| POST | `/api/documents/:recordId/share` | Compartilhar chave embrulhada |
+| POST | `/api/documents/:recordId/share` | Compartilhar chave embrulhada com grant |
 | GET | `/api/audit/:patient` | Consultar auditoria |
 
 ## Banco SQLite
@@ -286,6 +287,24 @@ Portas padrão:
 
 O backend aceita a origem configurada em `FRONTEND_ORIGIN`, cujo padrão é `http://localhost:5173`.
 
+### 6. Cadastrar os personagens da demonstração
+
+No frontend, faça o cadastro de cada carteira pela tela `/cadastro`, uma por vez:
+
+- conta Hardhat #1: João, paciente;
+- conta Hardhat #2: Ana Souza, médica;
+- conta Hardhat #3: laboratório.
+
+Esse cadastro assina a derivação da chave criptográfica e registra a chave pública correspondente à carteira. Em seguida, com a conta admin (#0), execute:
+
+```powershell
+npm run chain:seed
+```
+
+O seed verifica os papéis e as chaves dessas identidades e valida Ana e o laboratório; não cadastra contas nem consome o nonce das carteiras de paciente/laboratório. O cadastro off-chain (nome, CPF/CNPJ, CRM, especialidade e e-mail) também é feito pela aplicação.
+
+Ao reiniciar o nó, o estado local da chain é perdido. Limpe o SQLite de desenvolvimento, repita `npm run chain:deploy`, cadastre novamente os personagens pela aplicação e execute o seed.
+
 Opcional no PowerShell:
 
 ```powershell
@@ -304,6 +323,7 @@ npm run backend:dev
 | `npm run chain:compile` | Compila contratos |
 | `npm run chain:node` | Inicia o nó local |
 | `npm run chain:deploy` | Implanta contratos e exporta artefatos |
+| `npm run chain:seed` | Verifica os personagens e valida Ana e o laboratório |
 | `npm run chain:test` | Executa testes Solidity |
 | `npm run backend:test` | Executa testes da API |
 | `npm run front:lint` | Executa lint |
@@ -323,7 +343,7 @@ npm run front:build
 
 Resultados da última verificação:
 
-- `chain`: 26 testes aprovados;
+- `chain`: 27 testes aprovados;
 - `backend`: 39 testes aprovados;
 - `frontend`: lint aprovado;
 - `frontend`: build aprovado;
@@ -383,52 +403,44 @@ Concluído:
 
 ### Dia 5 — auditoria e fluxo ponta a ponta
 
-Concluído parcialmente:
+Concluído:
 
 - `AuditLog`;
 - `access_logs`;
 - endpoint de auditoria;
 - interface real de auditoria;
+- exportação da auditoria em CSV;
 - histórico real do paciente;
 - painel real do laboratório;
 - detalhe decifrado do registro;
 - revogação pela interface;
 - fluxo médico integrado.
-
-Ainda pendente:
-
-- script de seed;
-- ensaio manual ponta a ponta;
-- demonstração com identidades João, Ana e laboratório;
-- teste Playwright/Cypress;
-- ensaio da revogação seguida de acesso negado.
+- script `chain/scripts/seed.js` para verificar e validar as identidades da demonstração;
+- teste automatizado do fluxo ponta a ponta lab/paciente/médica/revogação/correção.
 
 ### Dia 6 — segurança e demo
 
-Em andamento:
+Concluído no estado atual:
 
 - modo claro/escuro;
 - validações de segurança;
-- documentação técnica;
+- documentação técnica da criptografia;
 - revisão final de interface;
-- preparação da apresentação.
+- exportação da auditoria.
 
 Ainda pendente:
 
-- documentação formal das limitações;
 - roteiro final da demo;
-- ensaio completo;
-- exportação da auditoria;
+- ensaio manual completo com MetaMask;
 - revisão final de LGPD e segurança;
-- validação manual das contas MetaMask.
+- validação manual da revogação seguida de acesso negado.
+- preparação da apresentação.
 
 ## Pendências técnicas
 
-- Criar `chain/scripts/seed.js` com os personagens da demo.
-- Criar e ensaiar o fluxo completo João–laboratório–Ana.
-- Implementar exportação real da auditoria.
-- Executar teste de interface ponta a ponta.
-- Atualizar a documentação técnica com o fluxo final.
+- Ensaiar manualmente o fluxo completo com as três identidades no MetaMask.
+- Executar teste automatizado de interface ponta a ponta no navegador.
+- Completar o roteiro da demonstração e a documentação final do fluxo.
 - Avaliar IPFS como adaptador opcional; a implementação atual é disco local.
 - Preparar substituição futura de SQLite e storage em disco.
 

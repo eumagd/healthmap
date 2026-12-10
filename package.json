@@ -10,6 +10,7 @@
     "chain:compile": "npm --prefix chain run compile",
     "chain:node": "npm --prefix chain run node",
     "chain:deploy": "npm --prefix chain run deploy:local",
+    "chain:seed": "npm --prefix chain run seed:local",
     "chain:test": "npm --prefix chain test",
     "backend:test": "npm --prefix backend test",
     "front:dev": "npm --prefix frontend run dev",

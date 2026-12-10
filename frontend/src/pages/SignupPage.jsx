@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BrowserProvider, Contract } from 'ethers'
+import { BrowserProvider, Contract, getBytes } from 'ethers'
 import HealthRegistryArtifact from '../contracts/HealthRegistry.json'
 import contractAddresses from '../contracts/addresses.json'
 import { deriveKeyPair, publicKeyToBytes32Hex } from '../services/crypto.js'
@@ -32,6 +32,10 @@ function getContractErrorName(error, contractInterface) {
   } catch {
     return undefined
   }
+}
+
+function bytesMatch(left, right) {
+  return left.length === right.length && left.every((byte, index) => byte === right[index])
 }
 
 function isValidCpf(value) {
@@ -199,23 +203,46 @@ function SignupPage() {
         specialty: form.get('specialty') || undefined,
       }
 
-      const hasIdentity = await registry.hasIdentity(address)
-      if (!hasIdentity) {
-        stage = 'signature'
-        setSubmissionStage(stage)
-        const keyPair = await deriveKeyPair(signer)
-        let encPublicKey
-        try {
-          encPublicKey = publicKeyToBytes32Hex(keyPair.publicKey)
-        } finally {
-          keyPair.privateKey.fill(0)
-          keyPair.publicKey.fill(0)
+      stage = 'signature'
+      setSubmissionStage(stage)
+      const keyPair = await deriveKeyPair(signer)
+      let chainPublicKey
+      try {
+        const identity = await registry.getIdentity(address)
+        if (identity.registeredAt !== 0n && Number(identity.role) !== role) {
+          throw new Error(
+            'Esta carteira já está cadastrada com outro perfil. Use a carteira correspondente ou uma nova.',
+          )
         }
 
-        stage = 'transaction'
-        setSubmissionStage(stage)
-        const tx = await registry.register(role, encPublicKey)
-        await tx.wait()
+        if (identity.registeredAt === 0n) {
+          stage = 'transaction'
+          setSubmissionStage(stage)
+          const tx = await registry.register(
+            role,
+            publicKeyToBytes32Hex(keyPair.publicKey),
+          )
+          const receipt = await tx.wait()
+          if (!receipt || receipt.status !== 1) {
+            throw new Error('A transação de cadastro não foi confirmada na blockchain.')
+          }
+        }
+
+        const registeredIdentity = await registry.getIdentity(address)
+        chainPublicKey = getBytes(registeredIdentity.encPublicKey)
+        if (
+          registeredIdentity.registeredAt === 0n ||
+          Number(registeredIdentity.role) !== role ||
+          !bytesMatch(keyPair.publicKey, chainPublicKey)
+        ) {
+          throw new Error(
+            'A identidade desta carteira foi criada com outra chave de criptografia. Na rede local, reinicie o nó e faça o cadastro novamente pela aplicação.',
+          )
+        }
+      } finally {
+        keyPair.privateKey.fill(0)
+        keyPair.publicKey.fill(0)
+        chainPublicKey?.fill(0)
       }
 
       const response = await fetch('http://localhost:3001/api/users', {
@@ -252,6 +279,27 @@ function SignupPage() {
           setMessage('A solicitação à carteira foi recusada.')
         }
       } else {
+        if (
+          error?.code === 'NONCE_EXPIRED' ||
+          /nonce (too low|has already been used)|already known/i.test(error?.message || '')
+        ) {
+          setMessage(
+            'A carteira informou um nonce desatualizado. Sincronize a conta local da MetaMask com a rede Hardhat e tente novamente.',
+          )
+          return
+        }
+        if (error?.message?.startsWith('Esta carteira já está cadastrada')) {
+          setMessage(error.message)
+          return
+        }
+        if (error?.message?.startsWith('A identidade desta carteira')) {
+          setMessage(error.message)
+          return
+        }
+        if (error?.message?.startsWith('A transação de cadastro')) {
+          setMessage(error.message)
+          return
+        }
         const contractError = getContractErrorName(error, registry?.interface)
         const contractErrorMessages = {
           AlreadyRegistered: 'Esta carteira já possui cadastro na blockchain.',
