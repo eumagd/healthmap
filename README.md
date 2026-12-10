@@ -430,12 +430,16 @@ Concluído no estado atual:
 - documentação técnica da criptografia;
 - revisão final de interface;
 - exportação da auditoria.
+- prova de controle da carteira no cadastro com nonce assinado e de uso único;
+- auditoria de leituras permitidas e negadas da API, incluindo leituras do paciente;
+- revisão de segurança e LGPD do código, com correções para cadastro e registros de acesso;
+- teste automatizado que confirma a negação de leituras após revogação;
+- regressão técnica completa: contratos, backend, lint e build do frontend.
 
-Ainda pendente:
+Ainda pendente (atividades manuais de demo/apresentação):
 
 - roteiro final da demo;
 - ensaio manual completo com MetaMask;
-- revisão final de LGPD e segurança;
 - validação manual da revogação seguida de acesso negado.
 - preparação da apresentação.
 
