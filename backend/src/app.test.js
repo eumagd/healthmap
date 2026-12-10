@@ -39,6 +39,16 @@ async function loginWallet(baseUrl, wallet, role) {
   return verifyResponse
 }
 
+async function createRegistrationChallenge(baseUrl, wallet, role) {
+  const response = await fetch(`${baseUrl}/api/users/nonce`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ address: wallet.address, role }),
+  })
+  assert.equal(response.status, 200)
+  return response.json()
+}
+
 test('CORS permite a origem configurada e nega outras origens', async () => {
   const previousOrigin = process.env.FRONTEND_ORIGIN
   const frontendOrigin = 'https://frontend.healthmap.test'
@@ -81,9 +91,11 @@ test('valida documentos brasileiros reais', () => {
   assert.equal(isValidCnpj('11.111.111/1111-11'), false)
 })
 
-test('endpoint de cadastro persiste usuario apos identidade valida', async () => {
+test('cadastro exige assinatura do titular e consome nonce uma unica vez', async () => {
   const db = openMemoryDatabase()
-  const address = '0x1111111111111111111111111111111111111111'
+  const wallet = Wallet.createRandom()
+  const attacker = Wallet.createRandom()
+  const address = wallet.address.toLowerCase()
   const registry = {
     getIdentity: async () => ({
       registeredAt: 100n,
@@ -95,26 +107,53 @@ test('endpoint de cadastro persiste usuario apos identidade valida', async () =>
   const server = app.listen(0)
   await new Promise((resolve) => server.once('listening', resolve))
   const port = server.address().port
+  const baseUrl = `http://127.0.0.1:${port}`
+  const payload = {
+    address,
+    role: 'patient',
+    name: 'Paciente Teste',
+    email: 'paciente@example.com',
+    document: '529.982.247-25',
+  }
 
   try {
-    const response = await fetch(`http://127.0.0.1:${port}/api/users`, {
+    const challenge = await createRegistrationChallenge(baseUrl, wallet, 'patient')
+    const signature = await wallet.signMessage(challenge.message)
+    const submit = (body) => fetch(`${baseUrl}/api/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+
+    const loginReuseResponse = await fetch(`${baseUrl}/api/auth/verify`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         address,
+        nonce: challenge.nonce,
+        signature,
         role: 'patient',
-        name: 'Paciente Teste',
-        email: 'paciente@example.com',
-        document: '529.982.247-25',
       }),
     })
+    assert.equal(loginReuseResponse.status, 401)
+    assert.equal((await submit(payload)).status, 401)
+    assert.equal((await submit({
+      ...payload,
+      nonce: challenge.nonce,
+      signature: await attacker.signMessage(challenge.message),
+    })).status, 401)
+    assert.equal(db.prepare('SELECT COUNT(*) AS count FROM users').get().count, 0)
 
+    const response = await submit({ ...payload, nonce: challenge.nonce, signature })
     assert.equal(response.status, 201)
     const body = await response.json()
     assert.equal(body.address, address)
 
     const user = db.prepare('SELECT * FROM users WHERE address = ?').get(address)
     assert.equal(user.name, 'Paciente Teste')
+
+    db.prepare('DELETE FROM users WHERE address = ?').run(address)
+    assert.equal((await submit({ ...payload, nonce: challenge.nonce, signature })).status, 401)
   } finally {
     await new Promise((resolve) => server.close(resolve))
     db.close()
@@ -1107,7 +1146,7 @@ function shareDoctorKey(fixture, documentId, grantId) {
   )
 }
 
-test('leituras permitidas registram acesso e leituras do proprio paciente nao', async () => {
+test('leituras permitidas registram acesso para medico e paciente proprietario', async () => {
   const fixture = await createDocumentFixture()
   try {
     const uploaded = await confirmSampleDocument(fixture)
@@ -1141,7 +1180,7 @@ test('leituras permitidas registram acesso e leituras do proprio paciente nao', 
       FROM access_logs
       ORDER BY id
     `).all()
-    assert.equal(rows.length, 2)
+    assert.equal(rows.length, 4)
     assert.deepEqual(rows.map(({ patient, actor, record_id, grant_id, allowed, reason }) => ({
       patient,
       actor,
@@ -1166,6 +1205,22 @@ test('leituras permitidas registram acesso e leituras do proprio paciente nao', 
         allowed: 1,
         reason: null,
       },
+      {
+        patient: fixture.addresses.patient,
+        actor: fixture.addresses.patient,
+        record_id: '42',
+        grant_id: null,
+        allowed: 1,
+        reason: null,
+      },
+      {
+        patient: fixture.addresses.patient,
+        actor: fixture.addresses.patient,
+        record_id: '42',
+        grant_id: null,
+        allowed: 1,
+        reason: null,
+      },
     ])
   } finally {
     await fixture.close()
@@ -1177,9 +1232,35 @@ test('leituras negadas registram os motivos de concessao, compartilhamento e has
   try {
     const uploaded = await confirmSampleDocument(fixture)
     const doctorToken = await fixture.login('doctor')
+    const otherPatient = Wallet.createRandom()
+    const otherPatientAddress = otherPatient.address.toLowerCase()
+    fixture.identities.set(otherPatientAddress, {
+      registeredAt: 1n,
+      status: 2n,
+      role: 1n,
+    })
+    fixture.db.prepare(`
+      INSERT INTO users (address, role, name, email, cpf)
+      VALUES (?, 'patient', 'Outro paciente', 'other@example.com', '39053344705')
+    `).run(otherPatientAddress)
+    const otherPatientLoginResponse = await loginWallet(
+      fixture.baseUrl,
+      otherPatient,
+      'patient',
+    )
+    assert.equal(otherPatientLoginResponse.status, 200)
+    const otherPatientToken = (await otherPatientLoginResponse.json()).token
     const keyUrl = `${fixture.baseUrl}/api/documents/42/key`
     const headers = { Authorization: `Bearer ${doctorToken}` }
     const reasons = []
+
+    assert.equal(
+      (await fetch(keyUrl, {
+        headers: { Authorization: `Bearer ${otherPatientToken}` },
+      })).status,
+      403,
+    )
+    reasons.push('not_owner')
 
     assert.equal((await fetch(keyUrl, { headers })).status, 403)
     reasons.push('no_grant')
@@ -1232,7 +1313,51 @@ test('leituras negadas registram os motivos de concessao, compartilhamento e has
   }
 })
 
-test('falha ao gravar acesso permitido impede entrega de blob e chave', async () => {
+test('revogacao bloqueia leituras posteriores de chave e blob', async () => {
+  const fixture = await createDocumentFixture()
+  try {
+    const uploaded = await confirmSampleDocument(fixture)
+    const doctorToken = await fixture.login('doctor')
+    const headers = { Authorization: `Bearer ${doctorToken}` }
+    addDoctorGrant(fixture, 26)
+    shareDoctorKey(fixture, uploaded.id, 26)
+
+    assert.equal(
+      (await fetch(`${fixture.baseUrl}/api/documents/42/key`, { headers })).status,
+      200,
+    )
+    assert.equal(
+      (await fetch(`${fixture.baseUrl}/api/documents/42/blob`, { headers })).status,
+      200,
+    )
+
+    fixture.grants.get('26').revoked = true
+
+    const keyResponse = await fetch(`${fixture.baseUrl}/api/documents/42/key`, { headers })
+    assert.equal(keyResponse.status, 403)
+    assert.equal((await keyResponse.text()).includes('wrappedKey'), false)
+
+    const blobResponse = await fetch(`${fixture.baseUrl}/api/documents/42/blob`, { headers })
+    assert.equal(blobResponse.status, 403)
+    assert.equal(blobResponse.headers.get('content-type')?.includes('application/octet-stream'), false)
+
+    const rows = fixture.db.prepare(`
+      SELECT grant_id, allowed, reason
+      FROM access_logs
+      ORDER BY id
+    `).all()
+    assert.deepEqual(rows, [
+      { grant_id: '26', allowed: 1, reason: null },
+      { grant_id: '26', allowed: 1, reason: null },
+      { grant_id: '26', allowed: 0, reason: 'revoked' },
+      { grant_id: '26', allowed: 0, reason: 'revoked' },
+    ])
+  } finally {
+    await fixture.close()
+  }
+})
+
+test('falha ao gravar auditoria impede leituras e retorna erro explicito', async () => {
   const fixture = await createDocumentFixture({ failAccessLog: true })
   try {
     const uploaded = await confirmSampleDocument(fixture)
@@ -1242,10 +1367,30 @@ test('falha ao gravar acesso permitido impede entrega de blob e chave', async ()
       `${fixture.baseUrl}/api/documents/42/key`,
       { headers },
     )
-    assert.equal(deniedResponse.status, 403)
+    assert.equal(deniedResponse.status, 500)
+    assert.equal(
+      (await deniedResponse.json()).error,
+      'Não foi possível registrar a tentativa de acesso ao documento.',
+    )
 
     addDoctorGrant(fixture, 31)
     shareDoctorKey(fixture, uploaded.id, 31)
+
+    const patientToken = await fixture.login('patient')
+    const patientHeaders = { Authorization: `Bearer ${patientToken}` }
+    const patientKeyResponse = await fetch(
+      `${fixture.baseUrl}/api/documents/42/key`,
+      { headers: patientHeaders },
+    )
+    assert.equal(patientKeyResponse.status, 500)
+    assert.equal((await patientKeyResponse.text()).includes('wrappedKey'), false)
+
+    const patientBlobResponse = await fetch(
+      `${fixture.baseUrl}/api/documents/42/blob`,
+      { headers: patientHeaders },
+    )
+    assert.equal(patientBlobResponse.status, 500)
+    assert.equal(patientBlobResponse.headers.get('content-type')?.includes('application/octet-stream'), false)
 
     const keyResponse = await fetch(`${fixture.baseUrl}/api/documents/42/key`, { headers })
     assert.equal(keyResponse.status, 500)

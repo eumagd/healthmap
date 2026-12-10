@@ -168,8 +168,9 @@ MetaMask / Browser
 | POST | `/api/auth/verify` | Verificar assinatura e emitir sessão/JWT |
 | GET | `/api/auth/me` | Obter perfil autenticado |
 | POST | `/api/auth/logout` | Encerrar sessão |
+| POST | `/api/users/nonce` | Criar nonce para provar controle da carteira no cadastro |
 | POST | `/api/users/validate` | Pré-validar cadastro |
-| POST | `/api/users` | Persistir dados cadastrais |
+| POST | `/api/users` | Persistir dados cadastrais após verificar assinatura |
 | GET | `/api/users/search?q=` | Buscar médicos validados |
 | GET | `/api/users/pending` | Listar profissionais pendentes |
 | GET | `/api/users/:address` | Consultar perfil autorizado |
@@ -192,6 +193,8 @@ Tabelas em [backend/src/db/schema.sql](backend/src/db/schema.sql):
 - `access_logs`
 
 O SQLite é provisório e não deve ser tratado como fonte da verdade das permissões. Permissões, status de identidade e registros médicos são lidos da blockchain.
+
+As tentativas de leitura de documentos identificados são registradas em `access_logs`, inclusive leituras do próprio paciente. Esse log SQLite é a fonte de auditoria para acessos da API; o contrato `AuditLog` registra eventos on-chain de registros e autorizações, não cada leitura HTTP.
 
 Nenhum dado clínico em claro é armazenado no SQLite. O banco guarda metadados técnicos, endereços, categoria, hash, referência de storage e chaves embrulhadas.
 
@@ -427,12 +430,16 @@ Concluído no estado atual:
 - documentação técnica da criptografia;
 - revisão final de interface;
 - exportação da auditoria.
+- prova de controle da carteira no cadastro com nonce assinado e de uso único;
+- auditoria de leituras permitidas e negadas da API, incluindo leituras do paciente;
+- revisão de segurança e LGPD do código, com correções para cadastro e registros de acesso;
+- teste automatizado que confirma a negação de leituras após revogação;
+- regressão técnica completa: contratos, backend, lint e build do frontend.
 
-Ainda pendente:
+Ainda pendente (atividades manuais de demo/apresentação):
 
 - roteiro final da demo;
 - ensaio manual completo com MetaMask;
-- revisão final de LGPD e segurança;
 - validação manual da revogação seguida de acesso negado.
 - preparação da apresentação.
 
