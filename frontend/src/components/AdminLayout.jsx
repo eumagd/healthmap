@@ -1,6 +1,7 @@
 import { useEffect } from 'react'
 import { NavLink } from 'react-router-dom'
 import AuthenticatedUser from './AuthenticatedUser.jsx'
+import ThemeToggle from './ThemeToggle.jsx'
 import './AdminLayout.css'
 
 function AdminLayout({ children, pageTitle }) {
@@ -46,6 +47,7 @@ function AdminLayout({ children, pageTitle }) {
       <main className="admin-main">
         <header className="admin-topbar">
           <span>Painel administrativo</span>
+          <ThemeToggle />
         </header>
         <div className="admin-content">{children}</div>
       </main>

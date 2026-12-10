@@ -3,7 +3,28 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#0b4f49" />
+    <script>
+      try {
+        const storedTheme = localStorage.getItem('healthmap-theme')
+        const preference = ['light', 'dark', 'system'].includes(storedTheme)
+          ? storedTheme
+          : 'system'
+        const resolvedTheme =
+          preference === 'system'
+            ? window.matchMedia('(prefers-color-scheme: dark)').matches
+              ? 'dark'
+              : 'light'
+            : preference
+        document.documentElement.dataset.theme = resolvedTheme
+      } catch (error) {
+        console.warn('Não foi possível carregar a preferência de tema.', error)
+        document.documentElement.dataset.theme = window.matchMedia(
+          '(prefers-color-scheme: dark)',
+        ).matches
+          ? 'dark'
+          : 'light'
+      }
+    </script>
     <title>HealthMap | Entrar</title>
   </head>
   <body>

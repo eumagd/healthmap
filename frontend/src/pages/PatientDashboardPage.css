@@ -13,7 +13,7 @@
 
 .patient-page-heading p {
   margin: 4px 0 0;
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   font-size: 13px;
 }
 
@@ -24,10 +24,10 @@
   justify-content: center;
   gap: 8px;
   padding: 0 14px;
-  border: 1px solid var(--hm-green);
-  border-radius: var(--hm-radius);
-  background: var(--hm-green);
-  color: #fff;
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius-md);
+  background: var(--color-primary);
+  color: var(--color-on-primary);
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
@@ -35,8 +35,8 @@
 }
 
 .patient-primary-action:hover {
-  border-color: var(--hm-green-hover);
-  background: var(--hm-green-hover);
+  border-color: var(--color-primary-hover);
+  background: var(--color-primary-hover);
 }
 
 .patient-primary-action svg {
@@ -46,16 +46,16 @@
 
 .patient-metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 18px;
 }
 
 .patient-card {
   min-width: 0;
   padding: 18px 20px;
-  border: 1px solid var(--hm-border);
-  border-radius: 12px;
-  background: #fff;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
 }
 
 .patient-metric {
@@ -65,7 +65,7 @@
 }
 
 .patient-metric > span {
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   font-size: 13px;
 }
 
@@ -75,14 +75,14 @@
 }
 
 .patient-metric small {
-  color: var(--hm-green-hover);
+  color: var(--color-primary-hover);
   font-size: 12px;
   font-weight: 600;
 }
 
 .patient-dashboard-columns {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(260px, 1fr);
+  grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
   align-items: start;
   gap: 18px;
 }
@@ -120,8 +120,8 @@
 
 .patient-table th {
   padding: 8px 10px;
-  border-bottom: 1px solid var(--hm-border);
-  color: var(--hm-text-muted);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
@@ -129,7 +129,7 @@
 
 .patient-table td {
   padding: 11px 10px;
-  border-bottom: 1px solid #eef2f4;
+  border-bottom: 1px solid var(--color-border);
   vertical-align: middle;
 }
 
@@ -140,36 +140,36 @@
 .patient-cell-detail {
   display: block;
   margin-top: 2px;
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   font-size: 12px;
 }
 
 .patient-badge {
   display: inline-block;
   padding: 2px 9px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .patient-badge.is-ok {
-  background: #ddf3e8;
-  color: #14633a;
+  background: var(--color-success-bg);
+  color: var(--color-success);
 }
 
 .patient-badge.is-warning {
-  background: #fcefd0;
-  color: #7a4b00;
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
 }
 
 .patient-revoke {
   min-height: 30px;
   padding: 0 10px;
-  border: 1px solid #e8b4b0;
-  border-radius: var(--hm-radius);
-  background: #fff;
-  color: #9b1c1c;
+  border: 1px solid color-mix(in srgb, var(--color-danger) 32%, transparent);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-danger);
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
@@ -177,7 +177,7 @@
 }
 
 .patient-revoke:hover {
-  background: #fdf2f1;
+  background: var(--color-danger-bg);
 }
 
 .patient-manage {
@@ -185,10 +185,10 @@
   min-height: 30px;
   align-items: center;
   padding: 0 10px;
-  border: 1px solid #b9ccd3;
-  border-radius: var(--hm-radius);
-  background: #fff;
-  color: var(--hm-green-hover);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-primary-hover);
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
@@ -197,17 +197,17 @@
 }
 
 .patient-manage:hover {
-  background: var(--hm-green-light);
+  background: var(--color-brand-tint-1);
 }
 
 .patient-manage:focus-visible {
-  outline: 3px solid #78c8bb;
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 
 .patient-empty-cell {
   padding: 18px 10px !important;
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   text-align: center;
 }
 
@@ -221,7 +221,7 @@
   display: flex;
   gap: 12px;
   padding: 10px 0;
-  border-bottom: 1px solid #eef2f4;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .patient-activity-item:last-child {
@@ -235,7 +235,7 @@
 .patient-activity-item small {
   display: block;
   margin-top: 2px;
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   font-size: 12px;
 }
 
@@ -245,12 +245,12 @@
   flex: 0 0 9px;
   margin-top: 6px;
   border-radius: 50%;
-  background: var(--hm-green);
+  background: var(--color-primary);
 }
 
 .patient-empty-activity {
   padding: 10px 0;
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
 }
 
 .patient-sr-only {

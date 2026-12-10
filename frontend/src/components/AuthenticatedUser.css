@@ -9,7 +9,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--hm-green-hover);
+  color: var(--color-primary-hover);
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -21,6 +21,6 @@
 }
 
 .authenticated-user-logout:focus-visible {
-  outline: 2px solid #78c8bb;
+  outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }

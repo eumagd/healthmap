@@ -13,7 +13,7 @@
 
 .patient-history-heading p {
   margin: 4px 0 0;
-  color: var(--hm-text-muted);
+  color: var(--color-text-muted);
   font-size: 13px;
 }
 
@@ -24,10 +24,10 @@
   justify-content: center;
   min-height: 38px;
   padding: 0 16px;
-  border: 1px solid var(--hm-input-border);
-  border-radius: var(--hm-radius);
-  background: #fff;
-  color: var(--hm-green-hover);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-primary-hover);
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
@@ -36,14 +36,14 @@
 
 .history-export:hover,
 .history-open:hover {
-  background: var(--hm-green-light);
+  background: var(--color-brand-tint-1);
 }
 
 .history-export:focus-visible,
 .history-open:focus-visible,
 .history-filter select:focus-visible,
 .history-filter input:focus-visible {
-  outline: 3px solid #78c8bb;
+  outline: 3px solid var(--color-focus);
   outline-offset: 2px;
 }
 
@@ -58,7 +58,7 @@
   min-width: 0;
   flex-direction: column;
   gap: 5px;
-  color: #26363f;
+  color: var(--color-text);
   font-size: 13px;
   font-weight: 600;
 }
@@ -69,16 +69,16 @@
   min-width: 0;
   height: 40px;
   padding: 0 12px;
-  border: 1px solid var(--hm-input-border);
-  border-radius: var(--hm-radius);
-  background: #fff;
-  color: var(--hm-text);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
   font: inherit;
   font-weight: 400;
 }
 
 .history-filter input::placeholder {
-  color: #78868d;
+  color: var(--color-text-muted);
 }
 
 .history-records-card {
@@ -108,20 +108,20 @@
   min-height: 22px;
   align-items: center;
   padding: 2px 9px;
-  border-radius: 99px;
+  border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 600;
 }
 
 .history-type-badge {
-  background: #e8edf0;
-  color: #3e505b;
+  background: var(--color-brand-tint-2);
+  color: var(--color-text-muted);
 }
 
 .history-integrity-badge {
   gap: 4px;
-  background: #ddf3e8;
-  color: #14633a;
+  background: var(--color-success-bg);
+  color: var(--color-success);
 }
 
 .history-open {

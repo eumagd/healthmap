@@ -1,13 +1,21 @@
 .auth-shell {
+  position: relative;
   display: flex;
   width: min(100%, 1280px);
   min-height: 800px;
   height: 100vh;
   margin: 0 auto;
   overflow: hidden;
-  background: #fff;
-  color: var(--hm-text);
-  font: 14px/1.45 Inter, Arial, sans-serif;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: 14px/1.45 var(--font-body);
+}
+
+.auth-theme-toggle {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+  z-index: 1;
 }
 
 .auth-story {
@@ -17,8 +25,8 @@
   gap: 22px;
   box-sizing: border-box;
   padding: 56px;
-  background: var(--hm-green-dark);
-  color: #fff;
+  background: var(--color-primary);
+  color: var(--color-on-primary);
 }
 
 .brand {
@@ -26,9 +34,9 @@
   align-items: center;
   gap: 10px;
   padding: 0 8px 20px;
-  color: #fff;
+  color: var(--color-on-primary);
   font-size: 18px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .brand-icon {
@@ -36,9 +44,9 @@
   width: 30px;
   height: 30px;
   place-items: center;
-  border-radius: var(--hm-radius);
-  background: #fff;
-  color: var(--hm-green-dark);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-primary-hover);
 }
 
 .brand-mark {
@@ -48,9 +56,9 @@
 
 .story-title {
   margin: 80px 0 0;
-  color: #fff;
+  color: var(--color-on-primary);
   font-size: 34px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1.2;
   letter-spacing: -0.02em;
 }
@@ -67,7 +75,7 @@
 .feature-item {
   display: flex;
   gap: 14px;
-  color: #cfe8e4;
+  color: var(--color-brand-tint-1);
 }
 
 .feature-icon {
@@ -86,8 +94,8 @@
 }
 
 .feature-item strong {
-  color: #fff;
-  font-weight: 700;
+  color: var(--color-on-primary);
+  font-weight: 600;
 }
 
 .auth-panel {
