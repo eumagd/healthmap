@@ -81,6 +81,33 @@ function PatientAuditPage() {
     }))
   }
 
+  function exportAudit() {
+    const escapeCsv = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`
+    const lines = [
+      ['Data e hora', 'Profissional', 'Ação', 'Recurso', 'Autorização', 'Transação'].map(escapeCsv).join(','),
+      ...visibleEvents.map((event) =>
+        [
+          event.dateLabel,
+          event.professional,
+          event.action,
+          event.resource,
+          event.authorization,
+          event.transaction,
+        ].map(escapeCsv).join(','),
+      ),
+    ]
+    const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], {
+      type: 'text/csv;charset=utf-8',
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'healthmap-auditoria.csv'
+    link.click()
+    URL.revokeObjectURL(url)
+    setNotice('Auditoria exportada como CSV.')
+  }
+
   return (
     <PatientLayout
       notice={notice}
@@ -96,11 +123,7 @@ function PatientAuditPage() {
         </div>
         <button
           className="audit-export"
-          onClick={() =>
-            setNotice(
-              'A exportação da auditoria será disponibilizada após a integração.',
-            )
-          }
+          onClick={exportAudit}
           type="button"
         >
           Exportar

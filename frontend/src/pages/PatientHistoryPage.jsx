@@ -89,6 +89,33 @@ function PatientHistoryPage() {
     }))
   }
 
+  function exportHistory() {
+    const escapeCsv = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`
+    const lines = [
+      ['Data', 'Tipo', 'Responsável', 'Descrição', 'Registro', 'Transação'].map(escapeCsv).join(','),
+      ...visibleRecords.map((record) =>
+        [
+          record.date,
+          record.type,
+          record.responsible,
+          record.description,
+          record.id,
+          record.transactionHash,
+        ].map(escapeCsv).join(','),
+      ),
+    ]
+    const blob = new Blob([`\uFEFF${lines.join('\r\n')}`], {
+      type: 'text/csv;charset=utf-8',
+    })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'healthmap-historico.csv'
+    link.click()
+    URL.revokeObjectURL(url)
+    setNotice('Histórico exportado como CSV.')
+  }
+
   return (
     <PatientLayout
       notice={notice}
@@ -104,9 +131,7 @@ function PatientHistoryPage() {
         </div>
         <button
           className="history-export"
-          onClick={() =>
-            setNotice('A exportação do histórico será implementada em uma próxima etapa.')
-          }
+          onClick={exportHistory}
           type="button"
         >
           Exportar
